@@ -114,3 +114,12 @@ def test_exemption_is_per_segment_not_prefix(gw_app):
     """/api/v1/healthy no hereda la excepción de /api/v1/health."""
     r = gw_app.test_client().get("/api/v1/healthy")
     assert r.status_code == 401 and r.get_json()["code"] == "GATEWAY_SIGNATURE_INVALID"
+
+
+def test_signed_path_is_the_raw_encoded_one(gw_app):
+    """CORE 08/12: el path se firma codificado (`%20`, `ñ` = `%C3%B1`), no decodificado como `request.path`."""
+    raw = "/api/v1/courses/a%20b/%C3%B1"
+    ok = gw_app.test_client().get(f"{raw}?x=1", headers=signed(path=raw))
+    assert ok.status_code != 401, ok.get_json()  # 404: la ruta no existe, pero la firma pasó
+    decoded = gw_app.test_client().get(raw, headers=signed(path="/api/v1/courses/a b/ñ"))
+    assert decoded.status_code == 401 and decoded.get_json()["code"] == "GATEWAY_SIGNATURE_INVALID"

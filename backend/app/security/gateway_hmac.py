@@ -3,8 +3,10 @@
 CORE reenvía `/api/v1/teacher/*` a nuestro `/api/v1/*` y agrega:
   X-Core-Signature  = hex en minúsculas de HMAC-SHA256(secret, "METHOD\\npath\\nsub\\nX-Correlation-Id\\nX-Core-Timestamp")
   X-Core-Timestamp  = epoch en milisegundos
-  X-User-Id         = `sub` del JWT (vacío si el pedido no trae usuario)
-`path` es el que recibe el teacher-service, sin query string. El body no se firma. Sin salto de línea final.
+  X-User-Id         = `sub` del JWT, nunca vacío: UUID del usuario o `service:<módulo>` (CORE, 08/12)
+`path` es el que recibe el teacher-service, CODIFICADO tal como llega (`/a%20b`, `ñ` = `%C3%B1`) y sin query string
+(CORE, 08/12). `request.path` de Flask viene decodificado: se usa el path crudo (`RAW_URI`/`REQUEST_URI`).
+El body no se firma. Sin salto de línea final.
 `secret` = `TEACHER_GATEWAY_SIGNING_SECRET` de CORE (nuestro `GATEWAY_HMAC_SECRET`), distinto del `clientSecret`.
 """
 
@@ -12,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+from urllib.parse import quote, urlsplit
 
 from flask import Flask, Request, request
 
@@ -28,6 +31,15 @@ def sign(secret: str, method: str, path: str, sub: str, correlation_id: str, tim
     return hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest()
 
 
+def raw_path(req: Request) -> str:
+    """Path crudo, sin decodificar y sin query. gunicorn y werkzeug dejan el request-target en RAW_URI/REQUEST_URI."""
+    raw = req.environ.get("RAW_URI") or req.environ.get("REQUEST_URI")
+    if raw:
+        # request-target en forma absoluta (`http://host/x`): quedarse con el path
+        return urlsplit(raw).path if "://" in raw else raw.split("?", 1)[0]
+    return quote(req.script_root + req.path, safe="/!$&'()*+,;=:@-._~")
+
+
 def verify(req: Request, secret: str) -> bool:
     signature = req.headers.get("X-Core-Signature", "").strip().lower()
     timestamp = req.headers.get("X-Core-Timestamp", "").strip()
@@ -40,7 +52,7 @@ def verify(req: Request, secret: str) -> bool:
     expected = sign(
         secret,
         req.method,
-        req.path,
+        raw_path(req),
         req.headers.get("X-User-Id", ""),
         req.headers.get("X-Correlation-Id", ""),
         timestamp,
