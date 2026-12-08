@@ -236,6 +236,30 @@ def test_teacher_courses_single_call_with_service_token():
             assert r.headers["X-Service-Name"] == "teacher" and r.headers["X-Correlation-Id"]
 
 
+def test_teacher_courses_real_g9_shape():
+    """Forma real de G9 (Trello I-14, 03/12): lista de {docenteId, rol, curso: {id, ...}}; el id va en curso.id."""
+    g9_rows = [
+        {
+            "docenteId": DOCENTE,
+            "rol": "TITULAR",
+            "curso": {
+                "id": 42,
+                "codigo": "DDA2-001",
+                "asignatura": {"id": 15, "codigo": "DDA-002", "nombre": "Desarrollo de Aplicaciones II"},
+                "periodo": {"id": 8, "anio": 2026, "numero": 2},
+                "sedeId": 2,
+                "aulaId": None,
+                "aulaNombre": None,
+            },
+        }
+    ]
+    with requests_mock.Mocker() as m:
+        m.get(f"{GA}/planificacion/docentes/{DOCENTE}/cursos", json=g9_rows)
+        m.get(f"{GA}/planificacion/cursos/42", json=CURSO_42)
+        got = ga().list_courses_for_teacher({DOCENTE}, period_id=8)
+        assert [d.course.id for d in got] == [42]
+
+
 def test_teacher_courses_tolerant_parser_and_local_filter(caplog):
     """D4/D14: acepta {items} y cursoId; sin período no manda periodoId; filtra por docenteId == sub."""
     other = {**CURSO_42, "curso": {**CURSO_42["curso"], "id": 43}, "docentes": []}
