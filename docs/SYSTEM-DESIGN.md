@@ -431,7 +431,7 @@ Envelope: `specVersion "1.0", eventId, eventType, source "teacher", occurredAt, 
 | Aspect | Observation |
 |---|---|
 | Scaling | Stateless API except in-process caches/limiter → horizontally scalable _(inferred)_, with per-process cache inconsistency. Outbox workers are safe to scale via SKIP LOCKED, but compose pins one |
-| Throughput bottlenecks | GA fan-out for teacher course list (`ACADEMIC_SUPPORTS_TEACHER_FILTER=false`); Backoffice directory = 1 HTTP call per student; acta generation does network pre-flight + post-commit sync **inside the request** (gunicorn sync worker blocked up to ~20 s+; 60 s timeout) |
+| Throughput bottlenecks | CORE gateway quota (100 req/min per IP; "My courses" = 1 GA call, 429 → `503 UPSTREAM_RATE_LIMITED`); Backoffice directory = 1 HTTP call per student; acta generation does network pre-flight + post-commit sync **inside the request** (gunicorn sync worker blocked up to ~20 s+; 60 s timeout) |
 | Inline dispatch cost | Up to ~2 s (+ one row's HTTP time) on the worker thread after each write request |
 | Failure modes | GA down → reads 502/504, acta sync errors stored and retryable; directory down → roster degraded / acta refused; CORE events down → outbox retries with backoff for ≈1 h (10 attempts) then FAILED; batch-level exception → redelivery duplicates (consumers must dedupe by `eventId`) |
 | Consistency | At-least-once events; DB invariants by partial unique indexes; TOCTOU between lock checks and acta generation |
