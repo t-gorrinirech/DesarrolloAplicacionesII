@@ -306,7 +306,7 @@ def generate_acta(principal: Principal, body: ActaCreateRequest) -> ActaCreatedD
                 "actaId": acta.id,
                 "number": acta.numero,
                 "type": acta.tipo,
-                "courseId": acta.curso_id,
+                "courseId": str(acta.curso_id),  # CORE 04/12: ids de curso como texto en teacher.*
                 "examId": acta.examen_id,
                 "teacherId": teacher_id,
                 "status": "GENERADA",
@@ -374,7 +374,7 @@ def annul_acta(principal: Principal, acta_id: int, body: AnnulRequest) -> ActaDt
         {
             "actaId": acta.id,
             "number": acta.numero,
-            "courseId": acta.curso_id,
+            "courseId": str(acta.curso_id),
             "annulledAt": now.isoformat().replace("+00:00", "Z"),
             "reason": body.reason,
         },

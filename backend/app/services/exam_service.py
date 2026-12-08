@@ -145,7 +145,7 @@ def create_exam(principal: Principal, course_id: int, body: ExamCreateRequest) -
             EVENT_TYPES.exam_created,
             f"exam/{exam.id}",
             {
-                "courseId": course_id,
+                "courseId": str(course_id),  # CORE 04/12: ids de curso como texto en teacher.*
                 "examId": exam.id,
                 "type": exam.tipo,
                 "name": exam.nombre,

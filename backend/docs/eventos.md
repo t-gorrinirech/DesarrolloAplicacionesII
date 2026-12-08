@@ -12,7 +12,7 @@ Las rutas y sus respuestas están en [`openapi.json`](openapi.json). Por el gate
 | `teacher.exam-created.v1` | Al crear un examen | `courseId, examId, type, name, date, startTime, durationMinutes, modality` | Sin ruta para servicios: el evento trae los datos |
 
 Solo los dos primeros están en el catálogo de CORE y se publican hoy; los otros tres esperan que CORE los catalogue.
-En esos dos, `courseId` y `subjectId` van como **string** (`"1024"`, igual que G9; pedido de CORE/G7) y `grade` es número.
+En todos los eventos `teacher.*`, `courseId` (y `subjectId` donde aparece) van como **string** (`"1024"`, igual que G9; pedido de CORE/G7) y `grade` es número.
 
 ## Qué pueden consultar otros módulos (solo lectura)
 
