@@ -5,11 +5,14 @@ Las rutas y sus respuestas están en [`openapi.json`](openapi.json). Por el gate
 
 | `eventType` | Cuándo sale | Campos de `data` | Qué volver a leer |
 |---|---|---|---|
-| `teacher.attendance-recorded.v1` | Al guardar la asistencia de una clase | `courseId, date, counts{present, absent, justified}, records[]{studentId, status}` | `GET /students/{studentId}/courses/{courseId}/attendance` |
-| `teacher.grade-published.v1` | Al cargar o cambiar notas (solo las que cambiaron) | `courseId, examId, examType, grades[]{studentId, grade, status}` | `GET /students/{studentId}/courses/{courseId}/grades` |
+| `teacher.attendance.recorded.v1` | Al guardar la asistencia de una clase (uno por alumno) | `studentId, classDate, present, status, courseId, subjectId` | `GET /students/{studentId}/courses/{courseId}/attendance` |
+| `teacher.exam-result.published.v1` | Al cargar o cambiar una nota (uno por alumno) | `studentId, subjectId, grade, result, publishedAt, courseId, examId, examType` | `GET /students/{studentId}/courses/{courseId}/grades` |
 | `teacher.acta-generated.v1` | Al generar un acta | `actaId, number, type, courseId, examId, teacherId, status, date, counts, results[]{studentId, grade, result}` | `GET /courses/{courseId}/results` |
 | `teacher.acta-annulled.v1` | Al anular un acta | `actaId, number, courseId, annulledAt, reason` | `GET /courses/{courseId}/results` (el acta anulada ya no cuenta) |
 | `teacher.exam-created.v1` | Al crear un examen | `courseId, examId, type, name, date, startTime, durationMinutes, modality` | Sin ruta para servicios: el evento trae los datos |
+
+Solo los dos primeros están en el catálogo de CORE y se publican hoy; los otros tres esperan que CORE los catalogue.
+En esos dos, `courseId` y `subjectId` van como **string** (`"1024"`, igual que G9; pedido de CORE/G7) y `grade` es número.
 
 ## Qué pueden consultar otros módulos (solo lectura)
 

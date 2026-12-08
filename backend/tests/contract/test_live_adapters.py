@@ -322,8 +322,9 @@ def test_teacher_courses_cached_per_docente_period(caplog):
         detail = m.get(f"{GA}/planificacion/cursos/42", json={**CURSO_42, "docentes": []})
         with _captured(caplog):
             got = a.list_courses_for_teacher({DOCENTE}, period_id=8)
-        # hit del cache docente→cursos, pero el detalle fresco ya no lista al docente: se descarta (D4)
-        assert route.call_count == 2 and detail.call_count == 1 and got == []
+        # el PUT también vacía el cache docente→cursos (los parciales traen inscriptos); el detalle fresco
+        # ya no lista al docente: se descarta (D4)
+        assert route.call_count == 3 and detail.call_count == 1 and got == []
         assert any(r.message == "ga_teacher_course_mismatch" for r in caplog.records)
 
 
@@ -615,3 +616,125 @@ def test_directory_live(caplog):
             if failure.get("status_code") == 401:
                 # StaticBearer.on_unauthorized no renueva nada, pero HttpClient reintenta el GET una vez
                 assert route.call_count == 2
+
+
+# ---------------------------------------------------------------- W-62: 429 de un vecino
+def test_429_is_fast_503_rate_limited_with_retry_after():
+    """AC-14: un 429 con Retry-After: 60 se corta enseguida (503 UPSTREAM_RATE_LIMITED); no espera ni reintenta."""
+    import time
+
+    with requests_mock.Mocker() as m:
+        route = m.get(f"{GA}/planificacion/periodos", status_code=429, headers={"Retry-After": "60"})
+        started = time.perf_counter()
+        with pytest.raises(UpstreamError) as e:
+            ga().list_periods()
+        assert time.perf_counter() - started < 1
+        assert route.call_count == 1
+    assert (e.value.status, e.value.code, e.value.upstream_status) == (503, "UPSTREAM_RATE_LIMITED", 429)
+    assert e.value.headers == {"Retry-After": "60"}
+    with requests_mock.Mocker() as m:  # sin Retry-After (o con fecha HTTP): 60 por default
+        m.get(f"{GA}/planificacion/periodos", status_code=429, headers={"Retry-After": "Wed, 21 Oct 2026"})
+        with pytest.raises(UpstreamError) as e:
+            ga().list_periods()
+    assert e.value.headers == {"Retry-After": "60"}
+
+
+def test_retry_ignores_retry_after_header():
+    """AC-15: el reintento de un GET ante 503 usa el backoff corto, nunca el Retry-After del vecino."""
+    retry = HttpClient("core", CORE, max_retries=2).session.get_adapter(CORE).max_retries
+    assert retry.respect_retry_after_header is False
+    assert 429 not in retry.status_forcelist and retry.backoff_factor <= 0.5
+
+
+def test_directory_rate_limited_is_not_wrapped():
+    """El 503 UPSTREAM_RATE_LIMITED del directorio sale tal cual (no STUDENT_DIRECTORY_UNAVAILABLE)."""
+    d = StudentDirectoryLive(HttpClient("student-directory", CORE, StaticBearer("s"), max_retries=0))
+    with requests_mock.Mocker() as m:
+        m.get(requests_mock.ANY, status_code=429, headers={"Retry-After": "5"})
+        with pytest.raises(UpstreamError) as e:
+            d.get_profiles(["a"])
+    assert e.value.code == "UPSTREAM_RATE_LIMITED" and e.value.headers == {"Retry-After": "5"}
+
+
+# ---------------------------------------------------------------- W-53: "Mis cursos" con 1 pedido
+def _g9_row(cid: int, docente: str = DOCENTE) -> dict:
+    """Elemento de G9 (CursoDelDocenteRespuestaDto): {docenteId, rol, curso: CursoDto}."""
+    return {
+        "docenteId": docente,
+        "rol": "TITULAR",
+        "curso": {
+            "id": cid,
+            "codigo": f"C-{cid}",
+            "diaSemana": "MONDAY",
+            "horaInicio": "18:00:00",
+            "horaFin": "20:00:00",
+            "turno": "NOCHE",
+            "fechaInicio": "2026-08-10",
+            "fechaFin": "2026-12-05",
+            "sedeId": 2,
+            "sedeNombre": "Monserrat",
+            "aulaId": 4,
+            "aulaNombre": "Aula 204",
+            "modalidad": "PRESENCIAL",
+            "estado": "EN_CURSO",
+            "cupoMaximo": 40,
+            "inscriptosActivos": 31,
+            "asignatura": {"id": 15, "codigo": "DDA2", "nombre": "Desarrollo de Aplicaciones II"},
+            "periodo": PERIODO,
+        },
+    }
+
+
+def test_teacher_courses_one_request_with_g9_shape():
+    """AC-11/AC-12: 8 cursos → 1 solo pedido a G9; cada curso sale de `curso` (sin /planificacion/cursos/{id})."""
+    with requests_mock.Mocker() as m:
+        detail = m.get(requests_mock.ANY, status_code=500)  # cualquier otro pedido rompe el test
+        route = m.get(f"{GA}/planificacion/docentes/{DOCENTE}/cursos", json=[_g9_row(i) for i in range(1, 9)])
+        got = ga().list_courses_for_teacher({DOCENTE}, period_id=8)
+        assert route.call_count == 1 and detail.call_count == 0 and len(m.request_history) == 1
+    assert [d.course.id for d in got] == list(range(1, 9))
+    d = got[0]
+    assert (d.subject.name, d.period.label) == ("Desarrollo de Aplicaciones II", "2° Cuatrimestre 2026")
+    (s,) = d.schedule
+    assert (s.weekday, str(s.start), str(s.end), s.room_id, s.room_name) == (
+        "MONDAY",
+        "18:00:00",
+        "20:00:00",
+        4,
+        "Aula 204",
+    )
+    c = d.course
+    assert (c.campus_id, c.campus_name, c.modality, c.status, c.max_seats, c.active_enrolled) == (
+        2,
+        "Monserrat",
+        "PRESENCIAL",
+        "EN_CURSO",
+        40,
+        31,
+    )
+    assert [(t.teacher_id, t.role) for t in d.teachers] == [(DOCENTE, "TITULAR")] and d.enrollments == []
+
+
+def test_partial_courses_never_feed_the_detail_cache():
+    """AC-13: abrir un curso sigue pidiendo /planificacion/cursos/{id} (padrón y docentes completos)."""
+    with requests_mock.Mocker() as m:
+        m.get(f"{GA}/planificacion/docentes/{DOCENTE}/cursos", json=[_g9_row(42)])
+        detail = m.get(f"{GA}/planificacion/cursos/42", json=CURSO_42)
+        a = ga()
+        a.list_courses_for_teacher({DOCENTE})
+        a.list_courses_for_teacher({DOCENTE})  # cache docente→cursos: sigue sin pedir el detalle
+        assert detail.call_count == 0
+        full = a.get_course(42)
+        assert detail.call_count == 1 and full.enrollments  # detalle completo, con padrón
+
+
+def test_g9_rows_filtered_by_docente_and_short_period():
+    """D4 sobre la forma de G9 (docenteId ≠ sub se descarta) y período abreviado (D12)."""
+    other = _g9_row(43, "7c2f1a90-3d55-4e21-9b8c-0a1f4d6e2b34")
+    short = _g9_row(44)
+    short["curso"]["periodo"] = {"id": 8, "anio": 2026, "numero": 2}
+    with requests_mock.Mocker() as m:
+        m.get(f"{GA}/planificacion/docentes/{DOCENTE}/cursos", json={"items": [_g9_row(42), other, short]})
+        got = ga().list_courses_for_teacher({DOCENTE})
+    assert [d.course.id for d in got] == [42, 44]
+    assert (got[1].period.year, got[1].period.number) == (2026, 2)

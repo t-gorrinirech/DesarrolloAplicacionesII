@@ -64,6 +64,11 @@ def _authenticate() -> Principal:
     except Unauthorized:
         _limiter.record(ip)
         raise
+    # AC-8: detrás del gateway, X-User-Id va firmado; tiene que ser el `sub` del token que vino con el pedido.
+    if cfg.gateway_hmac_enabled and request.headers.get("X-User-Id", "") != principal.user_id:
+        raise Unauthorized(
+            "El usuario firmado por el gateway no coincide con el token.", code="GATEWAY_SIGNATURE_INVALID"
+        )
     return principal
 
 

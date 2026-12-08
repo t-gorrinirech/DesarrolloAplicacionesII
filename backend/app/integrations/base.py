@@ -44,6 +44,7 @@ class CourseSummary:
     start: date | None
     end: date | None
     active_enrolled: int
+    campus_name: str | None = None  # `sedeNombre` de G9 (si lo manda)
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,7 @@ class Schedule:
     weekday: str
     start: time
     end: time
+    room_name: str | None = None  # `aulaNombre` de G9 (si lo manda)
 
 
 @dataclass(frozen=True)
@@ -190,14 +192,16 @@ class AcademicEvent:  # Eventos Académicos: GET /api/v1/eventos
 
 
 @dataclass(frozen=True)
-class DiningReservation:  # Comedor: dining.reservation.created.v1
+class DiningReservation:  # Comedor: GET /internal/v1/reservations (CalendarEntry de M4)
     reservation_id: str
     site_id: str
-    site_name: str
+    site_name: str | None
     slot_at: datetime
-    amount: str
-    currency: str
+    amount: str | None  # la ruta interna de M4 no manda monto: None = no se muestra
+    currency: str | None
     status: str  # CONFIRMED | CANCELLED | ATTENDED
+    end_at: datetime | None = None
+    title: str | None = None
 
 
 @dataclass(frozen=True)

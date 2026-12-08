@@ -97,6 +97,4 @@ def create_app(
             "integrations_not_configured: %s (los endpoints que las usan responden 503 hasta cargarlas)",
             ", ".join(missing),
         )
-    if cfg.gateway_hmac_enabled:
-        getLogger("app").warning("gateway_hmac_enabled_but_verify_not_implemented")
     return app

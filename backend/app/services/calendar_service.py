@@ -92,21 +92,22 @@ def calendar(principal: Principal, q: CalendarQuery) -> CalendarDto:
 
     try:
         for r in integ.campus.list_dining_reservations(principal.user_id, start, end):
+            reference: dict[str, str | int | float | bool | None] = {
+                "reservationId": r.reservation_id,
+                "status": r.status,
+            }
+            if r.amount is not None:  # la ruta interna de Comedor no manda monto: no se muestra (AC-3)
+                reference |= {"amount": r.amount, "currency": r.currency}
             items.append(
                 CalendarItemDto(
                     id=f"dining-{r.reservation_id}",
                     kind="DINING_RESERVATION",
-                    title=f"Turno de comedor · {r.site_name}",
+                    title=r.title or f"Turno de comedor · {r.site_name or 'Comedor'}",
                     start=r.slot_at,
-                    end=r.slot_at + timedelta(minutes=60),
+                    end=r.end_at or r.slot_at + timedelta(minutes=60),
                     location=r.site_name,
                     source="dining",
-                    reference={
-                        "reservationId": r.reservation_id,
-                        "amount": r.amount,
-                        "currency": r.currency,
-                        "status": r.status,
-                    },
+                    reference=reference,
                 )
             )
     except UpstreamError:

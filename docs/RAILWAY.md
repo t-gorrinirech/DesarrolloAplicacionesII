@@ -56,7 +56,9 @@ Los nombres de servicio de esta guía (`teacher-service`, `Postgres`) se usan en
 | Registrar el dominio público de `teacher-service` en el gateway | CORE | `TEACHER_SERVICE_URL` (del lado de CORE) |
 | URL del Backoffice que valida los tokens del CORE real (permiso `backoffice:people:read` ya lo da CORE) | Backoffice | `STUDENT_DIRECTORY_BASE_URL` |
 | URL base de Gestión Académica y cómo se autentica (token de servicio de CORE o token estático) | Gestión Académica | `ACADEMIC_BASE_URL`, `ACADEMIC_AUTH_VERIFIER` |
-| URL base de la Tienda (ya la tenemos: `https://modulo5daa2-production.up.railway.app`) | — | `STORE_BASE_URL` |
+| Tienda: va por el gateway de CORE (`<CORE>/api/v1/store`; CORE ya cargó `STORE_SERVICE_URL`) | — | `STORE_BASE_URL` |
+| Comedor: URL del backend de M4 (ya la tenemos: `https://modulo-comedor-tp-desarrollo-de-apps-2-production.up.railway.app`) | — | `DINING_BASE_URL` |
+| **Secreto de firma del gateway** (`TEACHER_GATEWAY_SIGNING_SECRET` de CORE; NO es el `clientSecret`) | CORE | `GATEWAY_HMAC_SECRET` |
 | `iss` y `aud` de los JWT de CORE (se ven decodificando un token real en jwt.io) | CORE | `JWT_ISSUER`, `JWT_AUDIENCE` |
 | Que CORE permita el `Origin` del dominio de `web` en su WebSocket (si lo rechaza) | CORE | — |
 
@@ -67,6 +69,7 @@ Además:
 
 Swaggers de referencia: [CORE](https://core-api-production-e458.up.railway.app/docs) ·
 [Tienda](https://modulo5daa2-production.up.railway.app/docs) ·
+[Comedor](https://modulo-comedor-tp-desarrollo-de-apps-2-production.up.railway.app/docs) (tag *Integracion*) ·
 [Backoffice](https://frontend-production-d79fc.up.railway.app/docs/swagger-ui/index.html).
 
 ---
@@ -131,13 +134,21 @@ STUDENT_DIRECTORY_AUTH_VERIFIER=service_token
 CORE_EVENTS_AUTH_VERIFIER=service_token
 EVENTS_INLINE_DISPATCH=true
 
-# Tienda real: "Mis compras" = GET /api/v1/orders/me con el token del propio docente (no de servicio)
+# Tienda real por el gateway de CORE (§11): "Mis compras" = GET {STORE_BASE_URL}/orders/me con el token del propio
+# docente (no de servicio). CORE reenvía /api/v1/store/* al /api/v1/* de la Tienda.
+# Directo a la Tienda (sin gateway) sería STORE_BASE_URL=https://modulo5daa2-production.up.railway.app/api/v1
 STORE_MODE=live
-STORE_BASE_URL=https://modulo5daa2-production.up.railway.app
+STORE_BASE_URL=https://core-api-production-e458.up.railway.app/api/v1/store
 
-# Comedor (calendario): off = sin reservas hasta tener la URL de M4 (nunca datos de ejemplo en Railway).
-# Con la URL: DINING_MODE=live y DINING_BASE_URL=<backend de Comedor, con su prefijo de API> (GET /reservations/me).
-DINING_MODE=off
+# Comedor (calendario): ruta interna de M4 con el token de servicio de CORE (nunca el del docente):
+# GET {DINING_BASE_URL}/internal/v1/reservations?userId=&from=&to=  (off = sin reservas; nunca datos de ejemplo)
+DINING_MODE=live
+DINING_BASE_URL=https://modulo-comedor-tp-desarrollo-de-apps-2-production.up.railway.app
+
+# Firma del gateway de CORE (X-Core-Signature). Activar SOLO cuando CORE confirme que cargó TEACHER_SERVICE_URL y
+# TEACHER_GATEWAY_SIGNING_SECRET. El secreto es el TEACHER_GATEWAY_SIGNING_SECRET de CORE, distinto del clientSecret.
+GATEWAY_HMAC_ENABLED=false
+GATEWAY_HMAC_SECRET=<TEACHER_GATEWAY_SIGNING_SECRET de CORE>
 
 # Swagger en https://<dominio de web>/docs: detrás de nginx la API se ve en /api/v1/teacher
 DOCS_API_BASE=/api/v1/teacher
@@ -159,12 +170,21 @@ DOCS_API_BASE=/api/v1/teacher
 | `ACADEMIC_AUTH_VERIFIER=service_token` | GA se llama por el gateway de CORE con el token de servicio (`CORE_SERVICE_CLIENT_*`). Es el default; llamar a GA con el JWT del docente ya no se admite (el servicio no arranca). Un 403 de GA sale como `502 ACADEMIC_ACCESS_DENIED`; un 401 `INVALID_GATEWAY_SIGNATURE`, como `502 UPSTREAM_GATEWAY_SIGNATURE_INVALID` |
 | `*_AUTH_VERIFIER` | `service_token` = llamar con el token de servicio de CORE. `static_bearer` (con `*_STATIC_TOKEN`) si el otro equipo da un token fijo. `none` = sin autenticación |
 | `STORE_MODE=live` | "Mis compras" sale de la Tienda. Solo se muestran órdenes `COMPLETED`. Siempre `paymentMethod=INSTITUTIONAL_BALANCE` |
+| `STORE_BASE_URL` | Incluye el prefijo: `<CORE>/api/v1/store` por el gateway (recomendado, §11) o `<Tienda>/api/v1` directo. El servicio agrega `/orders/me` |
+| `DINING_MODE` / `DINING_BASE_URL` | `live` + raíz del backend de Comedor: `GET /internal/v1/reservations?userId&from&to` con el token de servicio de CORE (pagina con `cursor`, hasta 10 páginas). Si Comedor responde 401/403, el calendario sale sin turnos (`degraded: ["dining"]`) y el log `dining_rejected` muestra el `code` de G4. `off` = sin reservas |
+| `GATEWAY_HMAC_ENABLED` / `GATEWAY_HMAC_SECRET` | Verifican que cada pedido venga del gateway de CORE: `X-Core-Signature` = hex de `HMAC-SHA256(secreto, "METHOD\npath\nsub\nX-Correlation-Id\nX-Core-Timestamp")`, con `X-Core-Timestamp` a menos de 5 min y `X-User-Id` igual al `sub` del token. Si falla: `401 GATEWAY_SIGNATURE_INVALID`. `/api/v1/health*`, `/docs` y `/apidocs` no la piden. Con `true` y sin secreto el servicio **no arranca**. Ojo: con `true`, el front (`web`) también tiene que llegar por el gateway de CORE; hoy nginx va directo a `teacher-service` |
 | `WEB_CONCURRENCY` | Procesos de gunicorn (default 3) |
 | `DOCS_API_BASE` | Prefijo con el que `/docs` muestra la API (`/api/v1/teacher`, porque el front la publica por el gateway) |
 
 No usar el gateway de CORE para Backoffice: el gateway arma `<BACKOFFICE>/api/v1/<resto>` y esa ruta da 403 a los tokens de servicio.
 
-Al desplegar, el log debe mostrar las migraciones `0001 … 0004` y luego gunicorn escuchando en `0.0.0.0:8080`.
+Roles de CORE (definitivos): `TEACHER`, `STUDENT`, `ACADEMIC_ADMIN`, `ADMIN_STAFF`, `IT_ADMIN`. Usuario de prueba de CORE
+con rol `ACADEMIC_ADMIN`: `test.academica@uade.edu.ar` (lectura de cualquier curso, sin escribir).
+
+Si un vecino responde `429` (cupo de CORE: 100 pedidos por minuto por IP), el servicio contesta enseguida `503`
+`UPSTREAM_RATE_LIMITED` con header `Retry-After`: no espera ni reintenta.
+
+Al desplegar, el log debe mostrar las migraciones `0001 … 0005` y luego gunicorn escuchando en `0.0.0.0:8080`.
 
 **Los datos de los otros módulos no son obligatorios para arrancar.** Si falta `ACADEMIC_BASE_URL`,
 `STUDENT_DIRECTORY_BASE_URL`, `STORE_BASE_URL` o las credenciales de servicio de CORE, el servicio levanta igual y deja un
@@ -209,6 +229,8 @@ STUDENT_DIRECTORY_AUTH_VERIFIER=${{teacher-service.STUDENT_DIRECTORY_AUTH_VERIFI
 CORE_EVENTS_AUTH_VERIFIER=${{teacher-service.CORE_EVENTS_AUTH_VERIFIER}}
 STORE_MODE=live
 STORE_BASE_URL=${{teacher-service.STORE_BASE_URL}}
+DINING_MODE=${{teacher-service.DINING_MODE}}
+DINING_BASE_URL=${{teacher-service.DINING_BASE_URL}}
 ```
 
 > Corré **una sola instancia** del worker. Desplegalo después de que `teacher-service` haya migrado la base.
@@ -293,8 +315,10 @@ Prueba funcional en el navegador, en `https://$WEB`, con un **docente real** (cu
 | Login OK pero toda llamada nuestra da `401` | El token no valida: revisá `CORE_JWKS_URL` y que `JWT_ISSUER`/`JWT_AUDIENCE` coincidan con los claims reales (o dejalos vacíos) |
 | Login OK pero `/courses` viene vacío o da `502`/`401` | Falla Gestión Académica: revisá `ACADEMIC_BASE_URL`, `ACADEMIC_AUTH_VERIFIER` y que el `docenteId` que espera GA sea el `sub` del JWT |
 | Nombres de alumnos vacíos | Falla Backoffice: revisá `STUDENT_DIRECTORY_BASE_URL` y que el token de servicio tenga permiso de lectura de usuarios |
-| Eventos en estado `FAILED` en la tabla `outbox_event` | CORE rechaza el evento: 400 = tipo no dado de alta en su catálogo; 401/403 = credenciales de servicio; `EVENT_SOURCE_MISMATCH` = el token de servicio no es del módulo `teacher` |
-| Mis compras da `401` | La Tienda exige el JWT de CORE del usuario (sin token: `AUTH_TOKEN_REQUIRED`). Revisá que `STORE_BASE_URL` sea correcta y que la sesión esté vigente |
+| Eventos en estado `FAILED` en la tabla `outbox_event` | CORE rechaza el evento: 400 = tipo no dado de alta en su catálogo; 401/403 = credenciales de servicio; `EVENT_SOURCE_MISMATCH` = el token de servicio no es del módulo `teacher`. Corregido el problema (p. ej. el `clientSecret` nuevo), reencolarlos con `flask outbox-requeue --failed` (en la consola de `teacher-service` o del worker): vuelven a `PENDING` y el worker los reenvía. CORE no los duplica (mismo `eventId`) |
+| Todo pedido da `401 GATEWAY_SIGNATURE_INVALID` | `GATEWAY_HMAC_ENABLED=true` con un secreto distinto del `TEACHER_GATEWAY_SIGNING_SECRET` de CORE, reloj desfasado más de 5 min, o pedidos que no pasan por el gateway (p. ej. el front por nginx). Volver a `false` mientras se revisa |
+| Respuestas `503 UPSTREAM_RATE_LIMITED` | Un vecino (casi siempre CORE) respondió 429: se agotó el cupo. El header `Retry-After` dice cuántos segundos esperar |
+| Mis compras da `401` | La Tienda exige el JWT de CORE del usuario (sin token: `AUTH_TOKEN_REQUIRED`). Revisá que `STORE_BASE_URL` sea correcta (por el gateway: `<CORE>/api/v1/store`, sin `/orders/me`) y que la sesión esté vigente |
 | La sesión se pierde al recargar | La cookie de refresh la fija CORE: entrá por `https://` (el dominio de Railway ya lo es) |
 | La campana no se actualiza sola | WebSocket bloqueado: DevTools → Network → WS. `502`: revisá `CORE_URL`. `400`/`403` en `/socket.io/`: CORE rechazó el `Origin` → pedirles que permitan el dominio de `web`. Si conecta pero no llega nada, CORE no está emitiendo `notification.created` para ese usuario |
 | `teacher-service`: `ModuleNotFoundError: psycopg2` o `Can't load plugin: sqlalchemy.dialects:postgres` | No debería pasar: el servicio convierte `postgres://`/`postgresql://` a `postgresql+psycopg://`. Verificá que `DATABASE_URL` sea la referencia a Postgres |
@@ -310,6 +334,21 @@ Prueba funcional en el navegador, en `https://$WEB`, con un **docente real** (cu
 | CORE: eventos `teacher.*.v1` | CORE valida un **catálogo** de eventos: hay que pedir el alta de los 6 tipos. Si no, se rechazan con 400 y quedan `FAILED` |
 | CORE: Socket.IO | Namespace `/notifications`, evento `notification.created`, token en el handshake (`auth.token`). Sin probar con token real |
 | Backoffice | `GET /users/{id}` devuelve los campos que usamos. Requiere token de servicio con permiso de lectura |
-| Tienda | `GET /orders/me` con el JWT del usuario. Solo órdenes `COMPLETED` |
+| Tienda | `GET <CORE>/api/v1/store/orders/me` (gateway de CORE) con el JWT del usuario. Solo órdenes `COMPLETED` |
+| Comedor | `GET /internal/v1/reservations?userId&from&to` con el token de servicio de CORE (`DINING_MODE=live`) |
 | Gestión Académica | M9 publica su contrato en `<M9>/v3/api-docs`. `academic_live` ya usa sus formas (horario plano, correlatividades agrupadas, nota obligatoria en APROBADO/DESAPROBADO). Se llama por el gateway de CORE con el token de servicio (`ACADEMIC_AUTH_VERIFIER=service_token`) |
-| Eventos / Comedor | Llegan por eventos de CORE (sin REST propio). Hasta que ese contrato esté definido, el calendario muestra esos datos desde `campus_mock` dentro del servicio (`TODO(Eventos/Comedor)`) |
+| Eventos | Sin REST propio todavía (esperamos una ruta de G6). Hasta entonces el calendario muestra esos datos desde `campus_mock` dentro del servicio (`TODO(Eventos)`) |
+
+---
+
+## 8. Pasos manuales de la ronda 3 (08/12)
+
+Los hace el equipo a mano, en este orden:
+
+1. Cargar en `teacher-service` el `clientSecret` nuevo (`CORE_SERVICE_CLIENT_SECRET`, CORE lo pasó por privado el 04/12) y
+   redesplegar `teacher-service` y `outbox-worker`.
+2. Reencolar los eventos que quedaron `FAILED` con el secreto viejo: `flask outbox-requeue --failed`.
+3. Probar con `test.docente`: "Mis cursos" responde 200. Con un alumno: `/students/{id}/courses/11/grades` responde 200 por el gateway.
+4. Confirmar con CORE que cargó `TEACHER_SERVICE_URL` y `TEACHER_GATEWAY_SIGNING_SECRET`. Después cargar
+   `GATEWAY_HMAC_SECRET` y activar `GATEWAY_HMAC_ENABLED=true`.
+5. Cambiar `DINING_MODE=live`, `DINING_BASE_URL` (raíz de Comedor) y `STORE_BASE_URL=<CORE>/api/v1/store`.

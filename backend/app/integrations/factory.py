@@ -44,11 +44,15 @@ def _auth(kind: str, static_token: str, provider: TokenProvider | None) -> Outbo
 def build_integrations(cfg: Settings) -> Integrations:
     timeout = (cfg.http_timeout_connect, cfg.http_timeout_read)
     provider = None
-    if "live" in (
-        cfg.academic_mode,
-        cfg.core_events_mode,
-        cfg.student_directory_mode,
-        cfg.notifications_mode,
+    if (
+        "live"
+        in (
+            cfg.academic_mode,
+            cfg.core_events_mode,
+            cfg.student_directory_mode,
+            cfg.notifications_mode,
+        )
+        or cfg.dining_mode == "live"
     ):
         provider = TokenProvider(
             cfg.core_base_url, cfg.core_service_client_id, cfg.core_service_client_secret, timeout=timeout
@@ -115,7 +119,9 @@ def build_integrations(cfg: Settings) -> Integrations:
             HttpClient(
                 "dining",
                 cfg.dining_base_url,
-                ForwardUserToken(),
+                _auth(
+                    "service_token", "", provider
+                ),  # ruta interna de M4: token de servicio, nunca el del docente
                 timeout=timeout,
                 max_retries=cfg.http_max_retries,
             ),

@@ -65,6 +65,8 @@ def test_event_payload(client, db_session):
     assert {"studentId", "classDate", "present"} <= set(ev["data"]) and ev["data"][
         "classDate"
     ] == "2026-10-12"
+    # AC-16: ids de curso y materia como texto (pedido de CORE/G7)
+    assert (ev["data"]["courseId"], ev["data"]["subjectId"]) == ("42", "15")
     assert (
         ev["source"] == "teacher"
         and ev["actor"]["id"] == "5f0a8e21-4c7b-4d19-9a3e-61b2c8d7f034"

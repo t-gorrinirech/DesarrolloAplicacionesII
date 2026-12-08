@@ -227,7 +227,9 @@ def upsert_grades(
         # Catálogo de CORE: un evento por alumno. CORE arma con él el aviso EXAM_RESULT_PUBLISHED al alumno
         # (tiempo real por Socket.IO), así que el aviso de nota sale por un solo camino (I-01).
         published_at = now_utc().isoformat().replace("+00:00", "Z")
-        subject_id = access.detail.subject.id
+        subject_id = str(
+            access.detail.subject.id
+        )  # CORE/G7 (ronda 3): ids de curso y materia como texto, igual que G9
         for sid, g in changed_grades:
             event_service.enqueue(
                 db.session,
@@ -239,7 +241,7 @@ def upsert_grades(
                     "grade": float(g),
                     "result": "APROBADO" if g >= cfg.passing_grade else "DESAPROBADO",
                     "publishedAt": published_at,
-                    "courseId": course_id,
+                    "courseId": str(course_id),
                     "examId": exam_id,
                     "examType": exam.tipo,
                 },

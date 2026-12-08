@@ -31,8 +31,9 @@ DESCRIPTION = """\
 
 ### Convenciones
 - Errores: `application/problem+json` con `code` estable, `detail` en español y `correlationId`.
-- Estados: `400` validación · `401` token ausente/inválido/vencido · `403` sin permiso o curso ajeno · `404` no existe · `409` conflicto
-  (acta duplicada, examen duplicado, curso bloqueado) · `429` demasiados intentos · `502/504` un módulo vecino (GA, Backoffice, Tienda, CORE) falló.
+- Estados: `400` validación · `401` token ausente/inválido/vencido (o firma del gateway inválida, `GATEWAY_SIGNATURE_INVALID`) · `403` sin permiso o curso ajeno · `404` no existe · `409` conflicto
+  (acta duplicada, examen duplicado, curso bloqueado) · `429` demasiados intentos · `502/504` un módulo vecino (GA, Backoffice, Tienda, CORE) falló · `503 UPSTREAM_RATE_LIMITED` un vecino
+  agotó su cupo (header `Retry-After`).
 - Notas: número JSON con hasta 2 decimales. Dinero: string decimal (`"1500.00"`) + `currency`. Fechas ISO 8601.
 - Las compras se abonan **únicamente con saldo institucional** (`paymentMethod = INSTITUTIONAL_BALANCE`).
 """

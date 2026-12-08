@@ -1,7 +1,9 @@
 """Tienda del Campus (módulo 5), conexión real: historial de compras del docente.
 
 Contrato (swagger https://modulo5daa2-production.up.railway.app/docs):
-  GET /api/v1/orders/me?status=&cursor=&limit=  -> {items: [OrderResponse], nextCursor}
+  GET {STORE_BASE_URL}/orders/me?status=&cursor=&limit=  -> {items: [OrderResponse], nextCursor}
+`STORE_BASE_URL` trae el prefijo: por el gateway de CORE (§11) `<CORE>/api/v1/store` (CORE reenvía /api/v1/store/* al
+/api/v1/* de la Tienda); directo a la Tienda `<M5>/api/v1`.
   OrderResponse: id, siteId, status (PENDING_PAYMENT | COMPLETED | COMPENSATING | FAILED), createdAt, total (string
   decimal), currency, items[{productId, productName, quantity, unitPrice, ...}].
 Es un endpoint "propio" ("/me"): se llama con el access token del DOCENTE logueado (se reenvía tal cual), no con un token
@@ -57,9 +59,10 @@ def _purchase(o: dict) -> Purchase:
 class StoreLive(CampusClient):
     """Compras reales (Tienda). Eventos y Comedor llegan por eventos de CORE y no tienen REST: se delegan en `rest`."""
 
-    def __init__(self, http: HttpClient, rest: CampusClient):
+    def __init__(self, http: HttpClient, rest: CampusClient, path: str = "/orders/me"):
         self.http = http
         self._rest = rest
+        self.path = path
 
     def list_academic_events(self, user_id: str, start: date, end: date) -> list[AcademicEvent]:
         return self._rest.list_academic_events(user_id, start, end)
@@ -74,7 +77,7 @@ class StoreLive(CampusClient):
             params: dict = {"status": "COMPLETED", "limit": PAGE_SIZE}
             if cursor:
                 params["cursor"] = cursor
-            resp = self.http.request("GET", "/api/v1/orders/me", params=params)
+            resp = self.http.request("GET", self.path, params=params, template=self.path)
             if resp.status_code == 404:
                 return out
             if resp.status_code >= 400:

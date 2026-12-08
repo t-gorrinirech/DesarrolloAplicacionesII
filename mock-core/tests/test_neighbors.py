@@ -83,9 +83,15 @@ def test_ga_teacher_courses_route(client):
     h = bearer(service_token(client))
     url = f"{GA}/planificacion/docentes/{MARIA}/cursos"
     mine = client.get(url, headers=h).get_json()
-    assert 42 in [c["id"] for c in mine]
-    assert [c["id"] for c in client.get(f"{url}?periodoId=8", headers=h).get_json()] == [
-        c["id"] for c in mine if c["periodoId"] == 8
+    assert 42 in [r["curso"]["id"] for r in mine]
+    # forma de G9 (04/12): {docenteId, rol, curso} con horario, asignatura y período dentro de `curso`
+    row = next(r for r in mine if r["curso"]["id"] == 42)
+    assert row["docenteId"] == MARIA and row["rol"]
+    for field in ("diaSemana", "horaInicio", "horaFin", "modalidad", "estado", "cupoMaximo", "inscriptosActivos"):
+        assert field in row["curso"]
+    assert row["curso"]["asignatura"]["nombre"] and row["curso"]["periodo"]["fechaInicio"]
+    assert [r["curso"]["id"] for r in client.get(f"{url}?periodoId=8", headers=h).get_json()] == [
+        r["curso"]["id"] for r in mine if r["curso"]["periodoId"] == 8
     ]
     assert client.get(f"{url}?periodoId=9999", headers=h).get_json() == []
     nobody = client.get(f"{GA}/planificacion/docentes/{JUAN}/cursos", headers=h)
@@ -100,3 +106,16 @@ def test_ga_auth_codes_like_g9(client):
         assert r.status_code == 401 and r.get_json()["code"] == "UNAUTHORIZED"
     other = client.get(url, headers=bearer(service_token(client, STUDENT_CLIENT)))
     assert other.status_code == 403 and other.get_json()["code"] == "FORBIDDEN"
+
+
+def test_dining_internal_reservations(client):
+    """Comedor (M4) ruta interna: token de servicio, filtro from/to, forma {items, nextCursor}."""
+    url = "/dining/internal/v1/reservations"
+    assert client.get(f"{url}?userId={MARIA}").status_code == 401
+    h = bearer(service_token(client))
+    body = client.get(f"{url}?userId={MARIA}&from=2026-12-01&to=2026-12-31", headers=h).get_json()
+    assert body["nextCursor"] is None and len(body["items"]) == 1
+    (e,) = body["items"]
+    assert e["type"] == "DINING_RESERVATION" and e["status"] == "RESERVED" and e["endAt"] > e["startAt"]
+    assert client.get(f"{url}?userId={JUAN}", headers=h).get_json()["items"] == []
+    assert client.get(url, headers=h).status_code == 400

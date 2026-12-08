@@ -81,8 +81,9 @@ REGULAR_THRESHOLD = Decimal("75.0")
 
 EVENT_TYPES = SimpleNamespace(
     # En el catálogo de CORE (contracts/events/catalog.json): UN evento por alumno.
-    attendance_recorded="teacher.attendance.recorded.v1",  # data: studentId, classDate, present
-    exam_result_published="teacher.exam-result.published.v1",  # data: studentId, subjectId, grade, result, publishedAt
+    # courseId y subjectId van como string ("1024"), igual que los manda G9 (pedido de CORE/G7, ronda 3).
+    attendance_recorded="teacher.attendance.recorded.v1",  # data: studentId, classDate, present, status, courseId, subjectId
+    exam_result_published="teacher.exam-result.published.v1",  # data: studentId, subjectId, grade (número), result, publishedAt, courseId, examId, examType
     # TODO(CORE): fuera del catálogo; CORE los rechaza con 400. Se guardan en el outbox solo si se agregan a
     # CORE_EVENT_CATALOG (cuando CORE los catalogue).
     exam_created="teacher.exam-created.v1",

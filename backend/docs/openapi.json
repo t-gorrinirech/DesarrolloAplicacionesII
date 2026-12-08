@@ -4890,6 +4890,18 @@
             "default": null,
             "title": "Campusid"
           },
+          "campusName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Campusname"
+          },
           "modality": {
             "title": "Modality",
             "type": "string"
@@ -6860,6 +6872,18 @@
             "default": null,
             "title": "Campusid"
           },
+          "campusName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Campusname"
+          },
           "modality": {
             "title": "Modality",
             "type": "string"
@@ -7014,6 +7038,18 @@
             "default": null,
             "title": "Roomid"
           },
+          "roomName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Roomname"
+          },
           "weekday": {
             "title": "Weekday",
             "type": "string"
@@ -7159,6 +7195,18 @@
             ],
             "default": null,
             "title": "Roomid"
+          },
+          "roomName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Roomname"
           },
           "weekday": {
             "title": "Weekday",

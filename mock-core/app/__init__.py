@@ -82,12 +82,13 @@ def create_app(settings: Settings | None = None) -> Flask:
     from .ecosystem import fixtures  # noqa: F401  (valida que las fixtures cargan)
     from .realtime import init_realtime
     from .routes_core import bp as core_bp
-    from .routes_neighbors import GaState, backoffice, dataset, ga
+    from .routes_neighbors import GaState, backoffice, dataset, dining, ga
 
     app.extensions["ga_state"] = GaState(dataset(cfg.mock_dataset))
     app.register_blueprint(core_bp)
     app.register_blueprint(ga)
     app.register_blueprint(backoffice)
+    app.register_blueprint(dining)
     register_error_handlers(app)
     init_realtime(app)
 

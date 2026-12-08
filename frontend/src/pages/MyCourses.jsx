@@ -4,7 +4,7 @@ import { useGetCoursesQuery } from '../api/api';
 import { toApiError } from '../api/baseQuery';
 import AppShell from '../components/AppShell';
 import * as I from '../components/icons.generated';
-import { campusName, COURSE_STATUS } from '../lib/domain';
+import { courseCampus, COURSE_STATUS } from '../lib/domain';
 import { courseSchedule } from '../lib/courses';
 import '../styles/pages/03.css';
 
@@ -28,7 +28,7 @@ export default function MyCourses() {
         name: c.subject.name,
         com: c.code,
         period: c.period.label,
-        sede: campusName(c.campusId),
+        sede: courseCampus(c),
         horario: courseSchedule(c),
         students: c.enrolled,
         statusClass: STATUS_CLASS[c.status] || 'finalizado',

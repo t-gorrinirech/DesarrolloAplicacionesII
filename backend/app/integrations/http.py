@@ -42,6 +42,9 @@ class HttpClient:
             status_forcelist=(502, 503, 504),
             allowed_methods=("GET",),  # PUT/POST nunca se reintentan solos (plan D7)
             raise_on_status=False,
+            # W-62: por default urllib3 duerme lo que diga Retry-After (hasta 60 s en un 429/503 de CORE) y el
+            # worker de gunicorn muere por timeout. El reintento usa solo el backoff corto; el 429 se corta abajo.
+            respect_retry_after_header=False,
         )
         adapter = HTTPAdapter(max_retries=retry, pool_maxsize=pool_maxsize)
         self.session.mount("http://", adapter)
@@ -57,7 +60,8 @@ class HttpClient:
         template: str | None = None,
         headers: dict[str, str] | None = None,
     ) -> requests.Response:
-        """Returns the response for any status < 500 (callers interpret 4xx). 5xx/timeouts raise UpstreamError."""
+        """Returns the response for any status < 500 except 429 (callers interpret 4xx).
+        429 (UPSTREAM_RATE_LIMITED, 503), 5xx and timeouts raise UpstreamError."""
         if not self.base_url:
             # El servicio arranca aunque falte la URL de un vecino: solo falla (503) lo que lo necesita.
             raise UpstreamError(
@@ -113,6 +117,17 @@ class HttpClient:
                     self.auth.on_unauthorized()
                     if method.upper() == "GET":  # PUT/POST nunca se repiten solos (plan D6)
                         continue
+            if resp.status_code == 429:
+                # Cupo del vecino agotado (CORE: 100/min por IP): se responde enseguida, sin esperar ni reintentar.
+                raise UpstreamError(
+                    self.module,
+                    f"El módulo {self.module} está recibiendo demasiados pedidos. Probá de nuevo en un rato.",
+                    status=503,
+                    code="UPSTREAM_RATE_LIMITED",
+                    upstream_status=429,
+                    upstream_code=_problem_code(resp),
+                    retry_after=_retry_after(resp),
+                )
             if resp.status_code >= 500:
                 raise UpstreamError(self.module, upstream_status=resp.status_code)
             return resp
@@ -134,6 +149,13 @@ def _correlation_id() -> str:
     if has_request_context() and getattr(g, "correlation_id", None):
         return str(g.correlation_id)
     return str(uuid.uuid4())
+
+
+def _retry_after(resp: requests.Response) -> str:
+    """`Retry-After` del vecino en segundos (entero); si no viene o es una fecha HTTP, 60."""
+    raw = (resp.headers.get("Retry-After") or "").strip()
+    # Tope de 60 s: no reenviarle al cliente una espera arbitraria del vecino.
+    return str(min(int(raw), 60)) if raw.isascii() and raw.isdecimal() else "60"
 
 
 def _problem_code(resp: requests.Response) -> str | None:

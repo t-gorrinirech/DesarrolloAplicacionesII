@@ -1,12 +1,14 @@
 // Traducciones de valores de la API (enums en español/inglés) a textos de la UI de los mockups.
 import { dateTimeParts } from './format';
 
-// TODO(GA): Gestión Académica todavía no publica el catálogo de sedes/aulas; mientras tanto se usa este.
+// G9 manda `sedeNombre`/`aulaNombre` en "Mis cursos" (campusName/roomName); si faltan, catálogo fijo.
+// TODO(GA): Gestión Académica todavía no publica el catálogo de sedes/aulas.
 const CAMPUS = { 1: 'Belgrano', 2: 'Monserrat', 3: 'Recoleta', 4: 'Pinamar', 5: 'Costa Argentina' };
-export const campusName = (id) => (id == null ? '—' : CAMPUS[id] || `Sede ${id}`);
-export const roomLabel = (roomId) => (roomId == null ? '—' : String(roomId));
+export const campusName = (id, name) => name || (id == null ? '—' : CAMPUS[id] || `Sede ${id}`);
+export const courseCampus = (course) => campusName(course?.campusId, course?.campusName);
+export const roomLabel = (roomId, roomName) => roomName || (roomId == null ? '—' : String(roomId));
 
-export const courseRoom = (course) => roomLabel(course?.schedule?.[0]?.roomId);
+export const courseRoom = (course) => roomLabel(course?.schedule?.[0]?.roomId, course?.schedule?.[0]?.roomName);
 
 export const COURSE_STATUS = {
   EN_CURSO: 'Activo',

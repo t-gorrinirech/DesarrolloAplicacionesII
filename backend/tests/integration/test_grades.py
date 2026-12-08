@@ -77,10 +77,11 @@ def test_upsert_update_and_resend_emit_events_only_on_change(client, seeded, db_
     ev = grade_events(db_session)[-1].payload["data"]  # un evento por alumno; el ausente no se publica
     assert (ev["studentId"], ev["subjectId"], ev["grade"], ev["result"]) == (
         "ba310c57-a684-4dbf-a4a4-905fcfbefa08",
-        15,
+        "15",  # AC-16: subjectId/courseId como texto; grade sigue siendo número
         8.5,
         "APROBADO",
     )
+    assert ev["courseId"] == "42" and isinstance(ev["grade"], float)
     assert ev["publishedAt"].endswith("Z") and ev["examId"] == eid
     put(
         client, eid, [{"studentId": "ba310c57-a684-4dbf-a4a4-905fcfbefa08", "grade": 9, "absent": False}]

@@ -1,6 +1,6 @@
 import { useParams } from 'react-router-dom';
 import { useGetCourseQuery } from '../api/api';
-import { campusName, courseRoom } from './domain';
+import { courseCampus, courseRoom } from './domain';
 
 const WD_SHORT = { MONDAY: 'Lun', TUESDAY: 'Mar', WEDNESDAY: 'Mié', THURSDAY: 'Jue', FRIDAY: 'Vie', SATURDAY: 'Sáb', SUNDAY: 'Dom' };
 const WD_LONG = {
@@ -31,7 +31,7 @@ export function useCourse() {
         name: c.subject.name,
         com: c.code,
         period: c.period.label,
-        sede: campusName(c.campusId),
+        sede: courseCampus(c),
         room: courseRoom(c),
         horario: courseSchedule(c),
         students: c.enrolled,

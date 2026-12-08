@@ -55,6 +55,7 @@ class SubjectDto(ApiModel):
 
 class ScheduleDto(ApiModel):
     room_id: int | None = None
+    room_name: str | None = None  # `aulaNombre` de G9, si lo manda
     weekday: str
     start_time: HHmm
     end_time: HHmm
@@ -71,6 +72,7 @@ class CourseDto(ApiModel):
     subject: SubjectDto
     period: PeriodDto
     campus_id: int | None = None
+    campus_name: str | None = None  # `sedeNombre` de G9, si lo manda
     modality: str
     status: str
     max_seats: int

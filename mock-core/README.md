@@ -15,6 +15,7 @@ URLs y credenciales en el teacher-service; no se toca código.
 | CORE: service auth | `POST /internal/v1/service-auth/token` | CORE `/docs` |
 | Gestión Académica | `/ga/planificacion/periodos · turnos-examen · cursos · cursos/{id} · docentes/{docenteId}/cursos`, `PUT …/inscripciones/{alumnoId}`, `/ga/academica/asignaturas/{id}/correlatividades` | adaptador `academic_live` |
 | Backoffice | `/backoffice/internal/v1/users/{userId}` | adaptador `student_directory_live` |
+| Comedor (M4) | `/dining/internal/v1/reservations?userId&from&to` (forma del swagger de M4, tag Integracion; datos fijos) | adaptador `campus_dining_live` (`DINING_BASE_URL=<mock-core>/dining`) |
 
 Las rutas de GA y Backoffice exigen un **token de servicio** de CORE (como en el ecosistema real). GA responde como G9 detrás del gateway: sin token o token inválido → 401 `UNAUTHORIZED`; token de usuario o de un módulo que no es `teacher` → 403 `FORBIDDEN`.
 
@@ -27,7 +28,7 @@ Las rutas de GA y Backoffice exigen un **token de servicio** de CORE (como en el
 | `PORT` | `8090` | Puerto HTTP (Railway lo inyecta) |
 | `SERVICE_CLIENTS` | vacío | Pares `clientId:secret` separados por coma. El teacher-service usa `teacher-service:<secret>` |
 | `MOCK_DATASET` | `demo` | `demo` = datos realistas, `base` = mínimos |
-| `NEIGHBORS_AUTH` | `service_token` | `none` deja `/ga` y `/backoffice` abiertos: sirve cuando CORE es el real y este mock solo hace de Gestión Académica |
+| `NEIGHBORS_AUTH` | `service_token` | `none` deja `/ga`, `/backoffice` y `/dining` abiertos: sirve cuando CORE es el real y este mock solo hace de Gestión Académica |
 | `SEED_ON_START` | `true` | Crea usuarios y billeteras de ejemplo al arrancar (idempotente) |
 | `APP_ENV` | `development` | `production` activa cookie `Secure` |
 | `COOKIE_SECURE` / `COOKIE_SAMESITE` | según `APP_ENV` / `Lax` | Cookie del refresh token |

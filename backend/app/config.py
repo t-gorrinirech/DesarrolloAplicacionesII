@@ -96,8 +96,8 @@ class Settings:
     student_directory_path_prefix: str = "/internal/v1"
     store_mode: str = "mock"  # Tienda del Campus (historial de compras); eventos/comedor siguen simulados
     store_base_url: str = ""
-    # Comedor (calendario): mock = datos de ejemplo (solo local) | live = GET /reservations/me con el token del
-    # docente | off = sin reservas (para entornos reales mientras Comedor no esté conectado).
+    # Comedor (calendario): mock = datos de ejemplo (solo local) | live = GET /internal/v1/reservations con el token
+    # de servicio de CORE | off = sin reservas (para entornos reales mientras Comedor no esté conectado).
     dining_mode: str = "mock"
     dining_base_url: str = ""
     docs_api_base: str = (
@@ -146,11 +146,15 @@ class Settings:
             missing.append("STORE_BASE_URL")
         if self.dining_mode == "live" and not self.dining_base_url:
             missing.append("DINING_BASE_URL")
-        if "live" in (
-            self.academic_mode,
-            self.core_events_mode,
-            self.student_directory_mode,
-            self.notifications_mode,
+        if (
+            "live"
+            in (
+                self.academic_mode,
+                self.core_events_mode,
+                self.student_directory_mode,
+                self.notifications_mode,
+                self.dining_mode,
+            )
         ) and not (self.core_service_client_id and self.core_service_client_secret):
             missing.append("CORE_SERVICE_CLIENT_ID/CORE_SERVICE_CLIENT_SECRET")
         return missing
@@ -327,6 +331,10 @@ class Settings:
             core_event_catalog=c("CORE_EVENT_CATALOG", CORE_EVENT_CATALOG),
             grade_direct_notification=b("GRADE_DIRECT_NOTIFICATION", False),
         )
+        if settings.gateway_hmac_enabled and not settings.gateway_hmac_secret:
+            problems.append(
+                "GATEWAY_HMAC_ENABLED=true requiere GATEWAY_HMAC_SECRET (el TEACHER_GATEWAY_SIGNING_SECRET de CORE)"
+            )
         if not settings.database_url:
             problems.append("DATABASE_URL is required")
         # Las URLs de los vecinos NO son obligatorias para arrancar (ver unconfigured_integrations()).

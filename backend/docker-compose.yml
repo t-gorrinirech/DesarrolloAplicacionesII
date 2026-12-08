@@ -52,6 +52,9 @@ services:
       STUDENT_DIRECTORY_BASE_URL: http://mock-core:8090/backoffice
       STUDENT_DIRECTORY_AUTH_VERIFIER: service_token
       CORE_EVENTS_AUTH_VERIFIER: service_token
+      # Comedor (M4): ruta interna con el token de servicio, simulada por mock-core
+      DINING_MODE: live
+      DINING_BASE_URL: http://mock-core:8090/dining
     depends_on:
       db: { condition: service_healthy }
       mock-core: { condition: service_healthy }

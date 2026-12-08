@@ -65,7 +65,7 @@ mocks and live adapters use the shapes those modules published, so going live is
 |---|---|---|
 | Auth | opaque bearer, introspection via `/auth/me` | **RS256 JWT verified locally with JWKS** (`AUTH_VERIFIER=jwt`). CORE: "User and service tokens use the same scheme"; Analítica/Backoffice sheets validate locally. Claims: `sub`, `email`, `roles[]`, `permissions[]`, `careerIds[]`, `kind` (`user`/`service`), `service`, `status`. |
 | Login without CORE | — | **Local CORE simulator** (`app/mock_core`, `MOCK_CORE_ENABLED=true`): same paths and payloads as CORE for `/api/v1/auth/{login,refresh,logout,me}`, `/.well-known/jwks.json`, `/internal/v1/service-auth/token`, `/api/v1/wallets/me[/transactions|/top-ups]`, `/api/v1/notifications[...]`, `/internal/v1/notifications`. Key persisted in DB (shared by all workers). Tables `mock_core_*` (migration `0003`). |
-| Role names | `ROLE_DOCENTE`, `ROLE_ADMINISTRATIVO` | CORE/Backoffice catalog: `TEACHER`, `STUDENT`, `ACADEMIC_ADMIN`, `ADMIN_STAFF`, `ADMIN_IT`. Permissions `{module}:{resource}:{action}`. |
+| Role names | `ROLE_DOCENTE`, `ROLE_ADMINISTRATIVO` | CORE/Backoffice catalog: `TEACHER`, `STUDENT`, `ACADEMIC_ADMIN`, `ADMIN_STAFF`, `IT_ADMIN` (CORE's final name, §0.1.2; CORE test user for `ACADEMIC_ADMIN`: `test.academica@uade.edu.ar`). Permissions `{module}:{resource}:{action}`. |
 | Identity ↔ docenteId | heuristic `sub`/email/email-local | **`sub` only**. Backoffice generates the user UUID; it is the JWT `sub`, the gateway `X-User-Id` and GA's `docentes[].docenteId` ("ningún módulo referencia gente por email o legajo"). |
 | Ids in fixtures/seed | `docente-123`, `alumno-456` | UUID v4 (`5f0a8e21-…` María Gómez, `ba310c57-…` Juan Pérez — the ids used in the other teams' sheets). Course/subject/period ids stay numeric (GA). |
 | Student directory | unknown owner, `GET /students?ids=` | **Backoffice** `GET /api/v1/users/{userId}` → `{userId,email,firstName,lastName,documentId,fileNumber,roles,status,siteId,careerId}` (fetched in parallel; 404 = unknown). Also used for the teacher's own name (`GET /me`, acta `teacherName`) — professor's correction to other teams: "Falta consumir los datos del usuario logueado (Backoffice)". |
@@ -104,6 +104,19 @@ that **every** registered route is exercised.
 | Backoffice directory | 404 = unknown | 400 and 404 = unknown (warning `directory_user_not_found`); 401/403/5xx/timeout = `STUDENT_DIRECTORY_UNAVAILABLE`. |
 | Dining | flat `slotAt`/`amount`/`currency` | `slot.startAt`, `cost.amount`, `cost.currency` (flat shape still accepted). Calendar `reference` adds `currency`. |
 | Events | `teacher.course-result-published.v1` on FINAL actas | **retired** (D26 superseded). |
+
+### 0.1.2 Integration round 3 — 2026-12-08 (Trello 03/12–08/12; spec `specs/integracion-trello-ronda3/`)
+
+| Topic | Before | Now |
+|---|---|---|
+| Dining (G4) | `GET /reservations/me` with the teacher's JWT | `GET {DINING_BASE_URL}/internal/v1/reservations?userId=&from=&to=[&cursor=]` with CORE's **service token**; follows `nextCursor` up to 10 pages. Entry `{id, type, title, siteId, startAt, endAt, status}` (UTC; cancelled not listed). No amount → calendar `reference` has no `amount`/`currency` and nothing is logged. Calendar item uses G4's `title` and `endAt`. 401/403 → `UPSTREAM_REJECTED` + warning `dining_rejected` with G4's `code`. |
+| Gateway signature (W-11) | `gateway_hmac.verify()` always `False` | `X-Core-Signature` = lowercase hex `HMAC-SHA256(GATEWAY_HMAC_SECRET, "METHOD\npath\nsub\nX-Correlation-Id\nX-Core-Timestamp")` (path without query; `sub` = `X-User-Id`; timestamp in ms, ±5 min; body not signed). `X-User-Id` must equal the JWT `sub`. Exempt: `/api/v1/health*`, `/docs`, `/apidocs`, `OPTIONS`. Failure → `401 GATEWAY_SIGNATURE_INVALID`. `GATEWAY_HMAC_ENABLED=true` without secret → boot fails. |
+| "My courses" (W-53) | `/docentes/{D}/cursos` ids + detail of each course (1+N) | 1 request: each `{docenteId, rol, curso}` becomes a partial course (subject, period, schedule, `sedeNombre`/`aulaNombre`, capacity, `inscriptosActivos`), cached only in the teacher→courses cache. Opening a course still fetches `/planificacion/cursos/{id}` and checks ownership on it. Rows with only `id`/`cursoId` still fetch the detail; 404 on the route still falls back (plan B). `CourseDto` adds `campusName`, `ScheduleDto` adds `roomName`. |
+| 429 from a neighbour (W-62) | urllib3 slept `Retry-After` (up to 60 s) → gunicorn timeout | `respect_retry_after_header=False`; 429 → `503 UPSTREAM_RATE_LIMITED` with `Retry-After` header, no wait, no retry. GET retries on 502/503/504 use only the short backoff. |
+| Events | `courseId`/`subjectId` as numbers | **strings** (`"1024"`) in `teacher.exam-result.published.v1` and `teacher.attendance.recorded.v1`; `grade` stays a number. |
+| Store | `STORE_BASE_URL=<M5>` + `/api/v1/orders/me` | path `/orders/me`; `STORE_BASE_URL=<CORE>/api/v1/store` (gateway, §11) or `<M5>/api/v1` (direct). |
+| Roles | provisional IT role name | **`IT_ADMIN`** (CORE's final name), `ACADEMIC_ADMIN`. CORE's test `ACADEMIC_ADMIN` user: `test.academica@uade.edu.ar`. |
+| Failed events | — | after fixing the service secret: `flask outbox-requeue --failed` (CORE dedupes by `eventId`). |
 
 ## 1. Goals, scope, non-goals
 
@@ -346,7 +359,7 @@ JWT_LEEWAY_SECONDS=30
 TEACHER_ROLES=TEACHER       # [OPEN] real role names; any-of
 SERVICE_ROLES=SERVICE  # [OPEN] who may call /results (service-to-service)
 DOCENTE_ID_CLAIMS=sub,email,email_local       # candidate keys to match GA docenteId (see §8.4)
-GATEWAY_HMAC_ENABLED=false         # [OPEN] enable when CORE documents the signed headers
+GATEWAY_HMAC_ENABLED=false         # true once CORE loads TEACHER_GATEWAY_SIGNING_SECRET (§8.6)
 GATEWAY_HMAC_SECRET=
 
 # ── Outbound auth (how WE authenticate to other modules) ─────────────
@@ -856,8 +869,8 @@ def authorize_course(principal, course_id) -> CourseDetail:
 ### 8.5 Dev auth (local only)
 `AUTH_VERIFIER=dev` accepts `X-Dev-User: 5f0a8e21-4c7b-4d19-9a3e-61b2c8d7f034` (+ optional `X-Dev-Roles`). Boot **aborts** if `APP_ENV=production`. Lets the team run backend + frontend without CORE.
 
-### 8.6 Gateway signed headers **[OPEN]**
-Plan lists "validar las cabeceras firmadas (HMAC) que agrega el gateway". Format unknown. Build `security/gateway_hmac.py` as an optional `before_request` check, disabled by default (`GATEWAY_HMAC_ENABLED=false`), with a clearly isolated `verify(request) -> bool`. Don't invent the header names; leave a `TODO(CORE)` and a failing-closed implementation switch.
+### 8.6 Gateway signed headers (format from CORE, 04/12 — §0.1.2)
+`security/gateway_hmac.py`: optional `before_request` check, disabled by default (`GATEWAY_HMAC_ENABLED=false`). When enabled, every request except `/api/v1/health*`, `/docs`, `/apidocs` and `OPTIONS` must carry `X-Core-Signature` = lowercase hex `HMAC-SHA256(GATEWAY_HMAC_SECRET, "METHOD\npath\nsub\nX-Correlation-Id\nX-Core-Timestamp")` (no trailing newline; `path` as received, without query string; `sub` from `X-User-Id`; `X-Core-Timestamp` epoch ms within ±5 min of `app/time.py`; body not signed; `hmac.compare_digest`). `require_*` decorators additionally check `X-User-Id == sub` of the JWT. Any failure → `401 GATEWAY_SIGNATURE_INVALID`. `GATEWAY_HMAC_SECRET` = CORE's `TEACHER_GATEWAY_SIGNING_SECRET` (not the service `clientSecret`); enabled without it → boot fails.
 
 ### 8.7 Other hardening
 - No CORS unless configured. Security headers (`X-Content-Type-Options`, `Cache-Control: no-store` on API responses).
@@ -1463,7 +1476,7 @@ Browsers can't publish to CORE (`/internal/v1/events` needs a service token) and
 Posted to `POST {CORE_BASE_URL}/internal/v1/events` with `Authorization: Bearer <service token>`. **CORE rejects event types missing from its catalog** → the CORE team must register them first **[SRC: plan §4]**. All type strings live in `app/constants.py::EVENT_TYPES` (single edit point; names are **provisional** **[OPEN]**).
 
 ### 12.3 Events and payloads
-Keys English camelCase, aligned to the Excel's field names where they exist; `courseId` is a number; `studentId` a string; status values are the stored constants. **[PROPOSED shapes — confirm with Analítica and Portal Estudiante]**
+Keys English camelCase, aligned to the Excel's field names where they exist; in the two catalogued events (`teacher.exam-result.published.v1`, `teacher.attendance.recorded.v1`) `courseId` and `subjectId` are **strings** (`"1024"`, same as G9; CORE request, §0.1.2) and `grade` is a number; `studentId` a string; status values are the stored constants. **[PROPOSED shapes — confirm with Analítica and Portal Estudiante]**
 
 | Event type | When | `subject` | `data` |
 |---|---|---|---|
@@ -1571,6 +1584,8 @@ Validation errors add:
 | `UPSTREAM_ERROR`, `UPSTREAM_REJECTED`, `STUDENT_DIRECTORY_UNAVAILABLE` | 502 | dependency failed |
 | `ACADEMIC_ACCESS_DENIED` | 502 | Gestión Académica answered 403 to our service token (configuration, not the teacher) |
 | `UPSTREAM_GATEWAY_SIGNATURE_INVALID` | 502 | a neighbour behind CORE's gateway answered 401 `INVALID_GATEWAY_SIGNATURE`; the token is not renewed |
+| `GATEWAY_SIGNATURE_INVALID` | 401 | `GATEWAY_HMAC_ENABLED=true` and the request has no/wrong `X-Core-Signature`, a timestamp off by > 5 min, or `X-User-Id` ≠ JWT `sub` (§8.6) |
+| `UPSTREAM_RATE_LIMITED` | 503 | a neighbour answered 429; response carries `Retry-After`, nothing is retried (§0.1.2) |
 | `UPSTREAM_TIMEOUT` | 504 | dependency timeout |
 | `AUTH_UNAVAILABLE`, `SERVICE_UNAVAILABLE` | 503 | |
 | `INTERNAL_ERROR` | 500 | bug |

@@ -37,7 +37,9 @@ def test_course_list_period_filter_and_shape(client):
     c = client.get("/api/v1/courses/42", headers=as_teacher()).get_json()
     assert c["subject"] == {"id": 15, "code": "DDA2", "name": "Desarrollo de Aplicaciones II"}
     assert c["period"]["label"] == "2° Cuatrimestre 2026"
-    assert c["schedule"] == [{"roomId": 4, "weekday": "MONDAY", "startTime": "18:00", "endTime": "20:00"}]
+    assert c["schedule"] == [
+        {"roomId": 4, "roomName": None, "weekday": "MONDAY", "startTime": "18:00", "endTime": "20:00"}
+    ]
     assert c["teachers"] == [{"teacherId": "5f0a8e21-4c7b-4d19-9a3e-61b2c8d7f034", "role": "TITULAR"}]
 
 
@@ -140,3 +142,16 @@ def test_periods_turns_prereqs_types(client):
 
 def test_service_token_cannot_use_teacher_routes(client):
     assert client.get("/api/v1/courses", headers=as_service()).status_code == 401
+
+
+def test_upstream_rate_limited_renders_retry_after_header(client, integ, monkeypatch):
+    """AC-14: el 503 UPSTREAM_RATE_LIMITED sale como problem+json con header Retry-After."""
+    from app.errors import UpstreamError
+
+    def limited(*a, **k):
+        raise UpstreamError("academic", "x", status=503, code="UPSTREAM_RATE_LIMITED", retry_after="60")
+
+    monkeypatch.setattr(integ.academic, "list_courses_for_teacher", limited)
+    r = client.get("/api/v1/courses", headers=as_teacher())
+    assert r.status_code == 503 and r.mimetype == "application/problem+json"
+    assert r.headers["Retry-After"] == "60" and r.get_json()["code"] == "UPSTREAM_RATE_LIMITED"

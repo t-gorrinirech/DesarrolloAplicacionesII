@@ -176,8 +176,8 @@ def put_attendance(
                 "classDate": day.isoformat(),
                 "present": r.status == AttendanceStatus.PRESENTE,
                 "status": r.status.value,
-                "courseId": course_id,
-                "subjectId": access.detail.subject.id,
+                "courseId": str(course_id),  # como texto (pedido de CORE/G7, ronda 3)
+                "subjectId": str(access.detail.subject.id),
             },
             actor_id=access.teacher_id,
         )

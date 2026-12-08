@@ -1,15 +1,17 @@
-"""Vecinos simulados por HTTP: Gestión Académica y Backoffice (directorio de usuarios).
+"""Vecinos simulados por HTTP: Gestión Académica, Backoffice (directorio de usuarios) y Comedor (ruta interna).
 
 El teacher-service los consume con sus adaptadores *live* (los mismos que usará contra los módulos reales),
 así que los problemas de contrato aparecen ahora y no el día de la integración.
 
   Gestión Académica: /ga/planificacion/...  /ga/academica/...   (ACADEMIC_BASE_URL = <mock-core>/ga)
   Backoffice:        /backoffice/internal/v1/users/{userId}       (STUDENT_DIRECTORY_BASE_URL = <mock-core>/backoffice)
+  Comedor (M4):      /dining/internal/v1/reservations?userId&from&to (DINING_BASE_URL = <mock-core>/dining)
 
 Ambos exigen un token de servicio de este CORE simulado (claim `service`). Como G9 real detrás del gateway
 de CORE, /ga se llama con el token de servicio del teacher-service (no con el JWT del docente) y responde
 como G9: sin token o token inválido → 401 `UNAUTHORIZED`; token de usuario o de otro módulo → 403 `FORBIDDEN`.
-"Mis cursos" del docente: GET /ga/planificacion/docentes/{docenteId}/cursos[?periodoId=P].
+"Mis cursos" del docente: GET /ga/planificacion/docentes/{docenteId}/cursos[?periodoId=P] → como G9 (04/12):
+[{docenteId, rol, curso: CursoDto}], con el horario plano y asignatura/período dentro de `curso`.
 El estado de las inscripciones vive en memoria: un reinicio del mock-core vuelve a los datos de ejemplo.
 """
 
@@ -18,7 +20,7 @@ from __future__ import annotations
 import copy
 import threading
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import wraps
 from types import ModuleType
@@ -68,6 +70,7 @@ def ga_auth(fn):
 
 ga = Blueprint("ga", __name__, url_prefix="/ga")
 backoffice = Blueprint("backoffice", __name__, url_prefix="/backoffice")
+dining = Blueprint("dining", __name__, url_prefix="/dining")
 
 
 def dataset(name: str) -> ModuleType:
@@ -137,14 +140,19 @@ def _flat_schedule(d: CourseDetail) -> dict:
     }
 
 
+def course_json(d: CourseDetail) -> dict:
+    """`curso` de M9 (CursoDto): resumen + asignatura + período + horario plano."""
+    return {
+        **course_summary_json(d),
+        "asignatura": {"id": d.subject.id, "codigo": d.subject.code, "nombre": d.subject.name},
+        "periodo": period_json(d.period),
+        **_flat_schedule(d),
+    }
+
+
 def course_detail_json(d: CourseDetail) -> dict:
     return {
-        "curso": {
-            **course_summary_json(d),
-            "asignatura": {"id": d.subject.id, "codigo": d.subject.code, "nombre": d.subject.name},
-            "periodo": period_json(d.period),
-            **_flat_schedule(d),
-        },
+        "curso": course_json(d),
         "docentes": [{"id": t.id, "docenteId": t.teacher_id, "rol": t.role} for t in d.teachers],
         "inscripciones": [
             {
@@ -203,13 +211,15 @@ def courses():
 @ga_auth
 def teacher_courses(docente_id: str):
     period = request.args.get("periodoId", type=int)
-    out = [
-        c
-        for c in state().courses.values()
-        if (period is None or c.course.period_id == period)
-        and any(t.teacher_id == docente_id for t in c.teachers)
-    ]
-    return jsonify([course_summary_json(c) for c in out])
+    out = []
+    for c in state().courses.values():
+        if period is not None and c.course.period_id != period:
+            continue
+        for t in c.teachers:
+            if t.teacher_id == docente_id:
+                out.append({"docenteId": docente_id, "rol": t.role, "curso": course_json(c)})
+                break
+    return jsonify(out)
 
 
 @ga.get("/planificacion/cursos/<int:course_id>")
@@ -293,3 +303,47 @@ def user(user_id: str):
             "status": "ACTIVE",
         }
     )
+
+
+# ── Comedor (M4): ruta interna para el backend de los portales ─────────────────────────────
+# Forma del swagger de M4 (tag Integracion): {items: [CalendarEntry], nextCursor}. UTC; las canceladas no se listan.
+# Datos de ejemplo fijos por usuario (solo forma; la lógica de reservas vive en Comedor).
+DINING_SAMPLE: dict[str, list[dict]] = {
+    "5f0a8e21-4c7b-4d19-9a3e-61b2c8d7f034": [  # maria.gomez
+        {"id": "58df9fe3-4883-4dca-9d9f-4770c81543cf", "start": "2026-10-27T16:00:00Z", "status": "ATTENDED"},
+        {"id": "6a1c2e44-0d55-4f1f-8a6b-1f2a3b4c5d6e", "start": "2026-11-03T16:00:00Z", "status": "ATTENDED"},
+        {"id": "9d7a0c1e-5b2f-4e8a-9c3d-2f1e0a9b8c7d", "start": "2026-12-15T15:00:00Z", "status": "RESERVED"},
+    ],
+}
+
+
+def _calendar_entry(r: dict) -> dict:
+    start = datetime.fromisoformat(r["start"].replace("Z", "+00:00"))
+    return {
+        "id": r["id"],
+        "type": "DINING_RESERVATION",
+        "title": "Comedor - Sede Monserrat",
+        "siteId": "b3f6a1d2-0c4e-4f5a-9b8c-7d6e5f4a3b21",
+        "startAt": start.isoformat().replace("+00:00", "Z"),
+        "endAt": (start + timedelta(minutes=45)).isoformat().replace("+00:00", "Z"),
+        "status": r["status"],
+    }
+
+
+@dining.get("/internal/v1/reservations")
+@neighbors_auth
+def dining_reservations():
+    user_id = request.args.get("userId", "")
+    if not user_id:
+        raise BadRequest("userId es obligatorio.", code="VALIDATION_ERROR")
+    try:
+        start = date.fromisoformat(request.args.get("from") or "0001-01-01")
+        end = date.fromisoformat(request.args.get("to") or "9999-12-31")
+    except ValueError:
+        raise BadRequest("from/to deben ser YYYY-MM-DD.", code="VALIDATION_ERROR") from None
+    items = [
+        _calendar_entry(r)
+        for r in DINING_SAMPLE.get(user_id, [])
+        if start <= date.fromisoformat(r["start"][:10]) <= end
+    ]
+    return jsonify({"items": items, "nextCursor": None})

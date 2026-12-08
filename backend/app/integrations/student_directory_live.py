@@ -61,5 +61,7 @@ class StudentDirectoryLive(StudentDirectoryClient):
             with ThreadPoolExecutor(max_workers=min(self.concurrency, len(ids))) as pool:
                 found = list(pool.map(self._one, ids))
         except UpstreamError as e:
+            if e.code == "UPSTREAM_RATE_LIMITED":
+                raise  # 503 + Retry-After tal cual (W-62)
             raise StudentDirectoryUnavailable() from e
         return {p.student_id: p for p in found if p is not None}

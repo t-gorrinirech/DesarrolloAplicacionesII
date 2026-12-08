@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useGetCalendarQuery, useGetCoursesQuery } from '../api/api';
 import AppShell from '../components/AppShell';
 import * as I from '../components/icons.generated';
-import { calendarCategory, calendarItemTimes, campusName, CATEGORY_LABEL, courseRoom } from '../lib/domain';
+import { calendarCategory, calendarItemTimes, courseCampus, CATEGORY_LABEL, courseRoom } from '../lib/domain';
 import { longDate, money, MONTHS, parseDay, toDay, WEEKDAYS } from '../lib/format';
 import useLockScroll from '../lib/useBodyClass';
 import '../styles/pages/18.css';
@@ -376,7 +376,7 @@ export default function Calendar() {
                 <>
                   <Row l="Fecha" v={longDate(selected.date)} />
                   <Row l="Horario" v={`${selected.time}–${selected.end}`} />
-                  <Row l="Sede" v={campusName(selected.course?.campusId)} />
+                  <Row l="Sede" v={courseCampus(selected.course)} />
                   <Row l="Aula" v={courseRoom(selected.course)} />
                   <Row l="Comisión" v={selected.course?.code} />
                   <Row l="Tipo" v={selected.it.title.split(' · ')[0]} />

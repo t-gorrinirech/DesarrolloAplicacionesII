@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useGetCalendarQuery, useGetCoursesQuery } from '../api/api';
 import AppShell, { useCurrentTeacher } from '../components/AppShell';
 import * as I from '../components/icons.generated';
-import { calendarCategory, calendarItemTimes, campusName, CATEGORY_LABEL, courseRoom, isActiveCourse } from '../lib/domain';
+import { calendarCategory, calendarItemTimes, courseCampus, CATEGORY_LABEL, courseRoom, isActiveCourse } from '../lib/domain';
 import { longDate, toDay } from '../lib/format';
 import useLockScroll from '../lib/useBodyClass';
 import '../styles/pages/02.css';
@@ -150,7 +150,7 @@ export default function Dashboard() {
             {selected.cat === 'examen' && (
               <>
                 <Row label="Horario" value={clock(selected.t)} />
-                <Row label="Sede" value={campusName(selected.course?.campusId)} />
+                <Row label="Sede" value={courseCampus(selected.course)} />
                 <Row label="Aula" value={courseRoom(selected.course)} />
                 <Row label="Comisión" value={selected.course?.code} />
                 <Row label="Tipo" value={selected.it.title.split(' · ')[0]} />

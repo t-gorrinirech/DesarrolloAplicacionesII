@@ -22,6 +22,9 @@ class AppError(Exception):
         super().__init__(detail)
         self.detail = detail
         self.extra = extra
+        self.headers: dict[
+            str, str
+        ] = {}  # headers extra de la respuesta (p. ej. Retry-After); el body va en `extra`
         if code:
             self.code = code
 
@@ -66,10 +69,13 @@ class UpstreamError(AppError):
         code: str | None = None,
         upstream_status: int | None = None,
         upstream_code: str | None = None,
+        retry_after: str | None = None,
         **extra: Any,
     ):
         super().__init__(detail or f"El módulo {module} no respondió correctamente.", code=code, **extra)
         self.module = module
+        if retry_after:
+            self.headers = {"Retry-After": retry_after}
         self.status = status
         self.upstream_status = upstream_status
         # `code` del problem+json del vecino (p. ej. BUSINESS_RULE_VIOLATION): uso interno, no se expone.
@@ -224,7 +230,10 @@ def register_error_handlers(app: Flask) -> None:
     def _app_error(e: AppError):
         if e.status >= 500:
             log.warning("app_error", extra={"code": e.code, "status": e.status})
-        return problem(e.status, e.title, e.code, e.detail, **e.extra)
+        resp = problem(e.status, e.title, e.code, e.detail, **e.extra)
+        for name, value in e.headers.items():
+            resp.headers[name] = value
+        return resp
 
     @app.errorhandler(ValidationError)
     def _pyd(e: ValidationError):

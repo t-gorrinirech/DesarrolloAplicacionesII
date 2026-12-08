@@ -80,6 +80,7 @@ def course_dto(d: CourseDetail) -> CourseDto:
         subject=SubjectDto(id=d.subject.id, code=d.subject.code, name=d.subject.name),
         period=period_dto(d.period),
         campus_id=c.campus_id,
+        campus_name=c.campus_name,
         modality=c.modality,
         status=c.status,
         max_seats=c.max_seats,
@@ -87,7 +88,13 @@ def course_dto(d: CourseDetail) -> CourseDto:
         start_date=c.start,
         end_date=c.end,
         schedule=[
-            ScheduleDto(room_id=s.room_id, weekday=s.weekday, start_time=s.start, end_time=s.end)
+            ScheduleDto(
+                room_id=s.room_id,
+                room_name=s.room_name,
+                weekday=s.weekday,
+                start_time=s.start,
+                end_time=s.end,
+            )
             for s in d.schedule
         ],
         teachers=[TeacherDto(teacher_id=t.teacher_id, role=t.role) for t in d.teachers],

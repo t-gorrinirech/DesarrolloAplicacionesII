@@ -96,7 +96,7 @@ in-process (`CLAUDE.md`, `ejecucion.md`, `docs/RAILWAY.md`).
 | `principal.py:Principal` | `user_id` (= JWT `sub`), roles, permissions, `is_service`; `principal_from_claims`, `principal_from_me` |
 | `decorators.py` | `require_auth`, `require_teacher`, `require_service`, `require_service_token`; `InvalidTokenLimiter` (429) |
 | `course_access.py` | `authorize_course(principal, course_id, write, fresh)` (GA lookup, ownership by `docenteId == sub`), `teacher_keys`, `teacher_name` |
-| `gateway_hmac.py` | Placeholder: `verify()` always False; fails closed if enabled (TODO CORE) |
+| `gateway_hmac.py` | CORE gateway signature (`X-Core-Signature`, HMAC-SHA256 over method/path/sub/correlationId/timestamp, ±5 min); `before_request` when `GATEWAY_HMAC_ENABLED`; `X-User-Id == sub` checked in `decorators._authenticate` |
 
 **services/** detail:
 
@@ -238,7 +238,7 @@ From `CLAUDE.md` + observed code:
 | 11 | Numbers | `float()` in event payloads, GA `notaFinal`, response serializers | `acta_service.py`, `grade_service.py`, `academic_live.py`, `schemas/common.py` |
 | 12 | Security | Authz is role-only; permission strings parsed but never enforced; admin roles pass `require_teacher` | `security/decorators.py`, `principal.py` |
 | 13 | Security | Invalid-token rate limiter is in-process, keyed by `remote_addr` (all clients share gateway IP), runs before verify | `decorators.py:InvalidTokenLimiter` |
-| 14 | Security | Gateway HMAC is a fail-closed stub; introspect cache ignores `exp`/revocation; JWT iss/aud skipped when empty | `gateway_hmac.py`, `verifiers/introspect.py`, `verifiers/jwt.py` |
+| 14 | Security | Gateway HMAC implemented but off by default (front via nginx does not go through the gateway); introspect cache ignores `exp`/revocation; JWT iss/aud skipped when empty | `gateway_hmac.py`, `verifiers/introspect.py`, `verifiers/jwt.py` |
 | 18 | Layering | `routes/health.py` touches `db.session` | `routes/health.py` |
 | 19 | Caching | GA TTLCache and token cache are per-process (3 gunicorn workers → 3 caches); `TokenProvider` holds lock during POST | `academic_live.py`, `token_provider.py` |
 | 20 | Config | Live-mode validation checks only GA/directory URLs; `JSON_SORT_KEYS` no-op on Flask 3 | `config.py` |

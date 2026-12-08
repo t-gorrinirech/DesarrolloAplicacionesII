@@ -19,6 +19,7 @@ Módulo 2 "Portal del Docente". Repo = `backend/` (Flask, este servicio `teacher
 - Las compras se abonan ÚNICAMENTE con saldo institucional (`paymentMethod=INSTITUTIONAL_BALANCE`); la tarjeta existe solo al cargar saldo.
 - Usuarios demo (`flask seed` en teacher-service + seed de `mock-core`): `maria.gomez@uade.edu.ar` (docente, curso 42), `carlos.diaz@uade.edu.ar` (docente, curso 43),
   `juan.perez@uade.edu.ar` (alumno), `secretaria.academica@uade.edu.ar` (ACADEMIC_ADMIN). Password: `Uade2026!`.
+  En el CORE real, el usuario de prueba `ACADEMIC_ADMIN` es `test.academica@uade.edu.ar`.
 
 ## Fuentes de verdad (orden)
 1. `data/TPO - DEA II 2Q 2026.pdf` (requisitos).
@@ -27,9 +28,11 @@ Módulo 2 "Portal del Docente". Repo = `backend/` (Flask, este servicio `teacher
 
 ## Contrato con el ecosistema (no inventar otro)
 - IDs de personas = UUID de Backoffice = `sub` del JWT = `docenteId` en GA. Nunca email/legajo como clave.
-- Roles: `TEACHER`, `STUDENT`, `ACADEMIC_ADMIN`, `ADMIN_STAFF`, `ADMIN_IT`. Permisos `{modulo}:{recurso}:{accion}`.
+- Roles (definitivos de CORE): `TEACHER`, `STUDENT`, `ACADEMIC_ADMIN`, `ADMIN_STAFF`, `IT_ADMIN`. Permisos `{modulo}:{recurso}:{accion}`.
 - Tokens: JWT RS256, validación local por JWKS. Service tokens `kind=service` (`/internal/v1/service-auth/token`).
-- Gateway CORE: `/api/v1/teacher/*` → nuestro `/api/v1/*`. Eventos: `POST /internal/v1/events`, envelope CORE
+- Gateway CORE: `/api/v1/teacher/*` → nuestro `/api/v1/*`, firmado con `X-Core-Signature` (se verifica con
+  `GATEWAY_HMAC_ENABLED`/`GATEWAY_HMAC_SECRET`, ver `docs/RAILWAY.md`). Tienda también por el gateway (`<CORE>/api/v1/store`).
+- Eventos: `POST /internal/v1/events`, envelope CORE
   (`correlationId` UUID, `source=teacher`, tipos `teacher.<entidad>-<accion>.v1` en `app/constants.py`).
 - Dinero: string decimal `"1500.00"` + `currency`. Notas: número JSON (Decimal internamente). Fechas ISO 8601.
 - Errores: `application/problem+json` con `code` estable, `detail` en español, `correlationId`, `instance`.

@@ -74,18 +74,69 @@ def _period(d: dict) -> Period:
     )
 
 
-def _course_ids(body: Any) -> list[int]:
-    """Respuesta de `/docentes/{D}/cursos`: lista o `{items}`, id en `id` o `cursoId` (forma sin confirmar)."""
+def _teacher_rows(key: str, body: Any) -> list[int | CourseDetail]:
+    """Respuesta de `/docentes/{D}/cursos` (lista o `{items}`).
+
+    Forma de G9 (W-53, CursoDelDocenteRespuestaDto): `{docenteId, rol, curso: CursoDto}` → `CourseDetail` parcial,
+    sin pedir el detalle. Forma vieja `{id}` / `{cursoId}` → id (se pide el detalle, como antes).
+    """
     rows = body.get("items") if isinstance(body, dict) else body
     if isinstance(rows, list):
         try:
-            return [int(_pick(r, "id", "cursoId")) for r in rows]
-        except (TypeError, ValueError, AttributeError):
+            return [
+                _partial(key, r) if isinstance(r.get("curso"), dict) else int(_pick(r, "id", "cursoId"))
+                for r in rows
+            ]
+        except (TypeError, ValueError, AttributeError, KeyError):
             pass
     raise UpstreamError(
         "academic",
         "Gestión Académica devolvió los cursos del docente con un formato inesperado.",
         code="UPSTREAM_REJECTED",
+    )
+
+
+def _partial(key: str, row: dict) -> CourseDetail:
+    """Curso de "Mis cursos" armado SOLO con `curso` (plan D10): sin padrón ni lista completa de docentes.
+
+    Nunca entra en el cache de detalle: abrir el curso (padrón, acta, asistencia) sigue pidiendo el detalle (AC-13).
+    """
+    c = row["curso"]
+    raw_subj, raw_per = c.get("asignatura"), c.get("periodo")
+    subj: dict = raw_subj if isinstance(raw_subj, dict) else {"nombre": raw_subj} if raw_subj else {}
+    per: dict = raw_per if isinstance(raw_per, dict) else {}
+    summary = _summary(
+        {
+            **c,
+            "id": _pick(c, "id", "cursoId"),
+            "asignaturaId": _pick(c, "asignaturaId", default=subj.get("id")),
+            "periodoId": _pick(c, "periodoId", default=per.get("id")),
+        }
+    )
+    if per and _pick(per, "fechaInicio", "inicio") and _pick(per, "fechaFin", "fin"):
+        period = _period({**per, "id": _pick(per, "id", default=summary.period_id)})
+    else:  # G9 puede abreviar el período (plan D12): mismo default que `_detail`
+        period = Period(
+            summary.period_id,
+            int(_pick(per, "anio", "año", "year", default=0)),
+            int(_pick(per, "numero", "cuatrimestre", "number", default=0)),
+            date.min,
+            date.min,
+        )
+    return CourseDetail(
+        course=summary,
+        subject=Subject(
+            int(_pick(subj, "id", default=summary.subject_id)),
+            str(_pick(subj, "codigo", default="")),
+            str(_pick(subj, "nombre", default="")),
+        ),
+        period=period,
+        teachers=[
+            TeacherAssignment(
+                0, str(_pick(row, "docenteId", default=key)), str(_pick(row, "rol", default="TITULAR"))
+            )
+        ],
+        schedule=_schedule({}, c),
     )
 
 
@@ -102,7 +153,12 @@ def _summary(d: dict) -> CourseSummary:
         start=_date(_pick(d, "fechaInicio")),
         end=_date(_pick(d, "fechaFin")),
         active_enrolled=int(_pick(d, "inscriptosActivos", "inscriptos", default=0)),
+        campus_name=_str_or_none(_pick(d, "sedeNombre")),
     )
+
+
+def _str_or_none(v: Any) -> str | None:
+    return str(v) if v is not None and str(v).strip() else None
 
 
 def _schedule(data: dict, curso: dict) -> list[Schedule]:
@@ -118,6 +174,7 @@ def _schedule(data: dict, curso: dict) -> list[Schedule]:
             str(_pick(h, "diaSemana", "dia", default="")),
             _time(_pick(h, "horaInicio")),
             _time(_pick(h, "horaFin")),
+            _str_or_none(_pick(h, "aulaNombre")),
         )
         for h in rows or []
     ]
@@ -265,9 +322,9 @@ class AcademicLive(AcademicClient):
     def list_courses_for_teacher(
         self, teacher_keys: set[str], period_id: int | None = None
     ) -> list[CourseDetail]:
-        """Una llamada a `/docentes/{D}/cursos` por key + el detalle de cada curso (plan D1).
+        """Una llamada a `/docentes/{D}/cursos` por key (W-53): con la forma de G9 alcanza, sin pedir detalles.
 
-        Si G9 todavía no publicó esa ruta (404), plan B: listado de cursos del período y fan-out (D2).
+        Si G9 manda solo ids, se pide el detalle de cada uno. Si la ruta da 404, plan B: fan-out de antes (D2).
         """
         found: dict[int, CourseDetail] = {}
         for key in sorted(teacher_keys):
@@ -276,18 +333,18 @@ class AcademicLive(AcademicClient):
         return list(found.values())
 
     def _teacher_courses(self, key: str, period_id: int | None) -> list[CourseDetail]:
-        # Se cachean ids, no detalles: el detalle sigue en self._cache, que el PUT de un resultado invalida.
+        # Se cachean parciales (forma de G9) e ids (forma vieja / plan B). Los parciales NUNCA van a self._cache
+        # (detalle completo); los ids se resuelven con self._cache, que el PUT de un resultado invalida (D11).
         with self._lock:
-            ids = self._teacher_cache.get((key, period_id))
-        if ids is not None:
-            # El detalle puede venir fresco (el PUT lo invalidó): se vuelve a filtrar por docente (D4).
-            return self._own(key, self._details(ids))
-        courses = self._fetch_teacher_courses(key, period_id)
-        with self._lock:
-            self._teacher_cache[(key, period_id)] = [d.course.id for d in courses]
-        return courses
+            entries = self._teacher_cache.get((key, period_id))
+        if entries is None:
+            entries = self._fetch_teacher_courses(key, period_id)
+            with self._lock:
+                self._teacher_cache[(key, period_id)] = entries
+        # El detalle puede venir fresco (el PUT lo invalidó): se vuelve a filtrar por docente (D4).
+        return self._own(key, self._resolve(entries))
 
-    def _fetch_teacher_courses(self, key: str, period_id: int | None) -> list[CourseDetail]:
+    def _fetch_teacher_courses(self, key: str, period_id: int | None) -> list[int | CourseDetail]:
         params = {"periodoId": period_id} if period_id is not None else None
         resp = self.http.request(
             "GET",
@@ -298,16 +355,28 @@ class AcademicLive(AcademicClient):
         if resp.status_code == 404:
             # Plan B (D2): G9 sin la ruta desplegada. Un docente sin cursos es 200 [] y no llega acá.
             log.warning("ga_teacher_courses_route_missing", extra={"periodId": period_id})
-            return self._fanout({key}, period_id)
+            return [d.course.id for d in self._fanout({key}, period_id)]
         if resp.status_code == 403:
             raise AcademicAccessDenied(upstream_code=_problem_code(resp))
         if resp.status_code >= 400:
             raise self.http.rejected(resp)
         try:
             body = resp.json()
-        except ValueError:  # 200 que no es JSON (p. ej. HTML de un proxy): _course_ids lo rechaza
+        except ValueError:  # 200 que no es JSON (p. ej. HTML de un proxy): _teacher_rows lo rechaza
             body = None
-        return self._own(key, self._details(_course_ids(body)))
+        return _teacher_rows(key, body)
+
+    def _resolve(self, entries: list[int | CourseDetail]) -> list[CourseDetail]:
+        """Parciales tal cual; ids → detalle (en paralelo, con cache). Mantiene el orden de G9."""
+        ids = [e for e in entries if isinstance(e, int)]
+        details = {d.course.id: d for d in self._details(ids)}
+        out: list[CourseDetail] = []
+        for e in entries:
+            if isinstance(e, CourseDetail):
+                out.append(e)
+            elif e in details:
+                out.append(details[e])
+        return out
 
     @staticmethod
     def _own(key: str, details: list[CourseDetail]) -> list[CourseDetail]:
@@ -390,3 +459,5 @@ class AcademicLive(AcademicClient):
             )
         with self._lock:
             self._cache.pop(course_id, None)
+            # Los parciales de "Mis cursos" traen inscriptosActivos: también quedan viejos (D11).
+            self._teacher_cache.clear()
