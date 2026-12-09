@@ -34,8 +34,7 @@ reference)` compartido por creación (vs `today_local()`) y lectura (vs `acta.fe
 ## Data & contracts
 - Sin migración de DB. Cambia solo el response DTO: `ActaDto` gana `warnings: list[str] = []`
   (retrocompatible, default vacío). Nuevo código de error `ACTA_COURSE_NOT_STARTED` (409).
-- String de advertencia: `"ACTA_FUTURE_COURSE: El curso aún no comenzó; Gestión Académica debe
-  invalidar este cierre de acta a futuro."`
+- String de advertencia: `"ACTA_FUTURE_COURSE: El curso aún no comenzó. Este cierre de acta debe ser invalidado."`
 
 ## Testing strategy
 - Integration (`tests/integration/test_actas.py`): AC-1 (curso 42 a PLANIFICADO → 409), AC-1

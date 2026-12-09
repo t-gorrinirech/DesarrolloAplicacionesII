@@ -48,8 +48,7 @@ log = logging.getLogger("app.actas")
 COURSE_PLANNED_STATUS = "PLANIFICADO"
 # Warning emitted on GET of an acta that was closed on a course that had not started yet.
 ACTA_FUTURE_COURSE_WARNING = (
-    "ACTA_FUTURE_COURSE: El curso aún no comenzó; "
-    "Gestión Académica debe invalidar este cierre de acta a futuro."
+    "ACTA_FUTURE_COURSE: El curso aún no comenzó. Este cierre de acta debe ser invalidado."
 )
 
 
