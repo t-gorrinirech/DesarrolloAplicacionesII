@@ -148,7 +148,8 @@ def _load_acta(principal: Principal, acta_id: int, *, write: bool = False) -> Ac
 def get_acta(principal: Principal, acta_id: int) -> ActaDto:
     acta = _load_acta(principal, acta_id)
     dto = acta_dto(acta)
-    warnings = _future_course_warnings(acta.curso_id, acta.fecha)
+    # Anulada = ya se hizo el rollback de nuestro lado: el aviso de "debe ser invalidado" no aplica.
+    warnings = [] if acta.estado == ActaStatus.ANULADA else _future_course_warnings(acta.curso_id, acta.fecha)
     if warnings:
         dto = dto.model_copy(update={"warnings": warnings})
     return dto

@@ -521,6 +521,21 @@ def test_get_acta_on_started_course_no_future_warning(client, seeded, integ):
     assert not any(w.startswith("ACTA_FUTURE_COURSE") for w in got["warnings"])
 
 
+def test_rollback_future_acta_then_retry_is_blocked(client, seeded, integ):
+    """Rollback: anular el acta a futuro saca el aviso; reintentar el cierre ya no funciona (409)."""
+    eid = grade_final(client)
+    a = gen_final(client, eid).get_json()
+    _set_course(integ, 42, status="PLANIFICADO")
+    r = client.post(
+        f"/api/v1/actas/{a['id']}/annulment", headers=H, json={"reason": "Cierre a futuro por error"}
+    )
+    assert r.status_code == 200 and r.get_json()["status"] == "ANULADA"
+    got = client.get(f"/api/v1/actas/{a['id']}", headers=H).get_json()
+    assert not any(w.startswith("ACTA_FUTURE_COURSE") for w in got["warnings"])
+    retry = client.post("/api/v1/actas", headers=H, json={"courseId": 42, "type": "FINAL", "examId": eid})
+    assert retry.status_code == 409 and retry.get_json()["code"] == "ACTA_COURSE_NOT_STARTED"
+
+
 def test_parallel_generation_one_winner(app, seeded):
     c0 = app.test_client()
     eid = grade_final(c0)
