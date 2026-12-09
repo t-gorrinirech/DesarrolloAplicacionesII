@@ -117,6 +117,7 @@ that **every** registered route is exercised.
 | Store | `STORE_BASE_URL=<M5>` + `/api/v1/orders/me` | path `/orders/me`; `STORE_BASE_URL=<CORE>/api/v1/store` (gateway, §11) or `<M5>/api/v1` (direct). |
 | Roles | provisional IT role name | **`IT_ADMIN`** (CORE's final name), `ACADEMIC_ADMIN`. CORE's test `ACADEMIC_ADMIN` user: `test.academica@uade.edu.ar`. |
 | Failed events | — | after fixing the service secret: `flask outbox-requeue --failed` (CORE dedupes by `eventId`). |
+| Acta on a future course (spec `acta-no-futuro/`) | closed on any non-cancelled course | `POST /actas` blocks a course that has not started → 409 `ACTA_COURSE_NOT_STARTED` ("not started" = `PLANIFICADO` or `today < start`, determinable only). `GET /actas/{id}` adds warning `ACTA_FUTURE_COURSE` when the acta was closed on a not-started course (GA must invalidate it). `warnings` moved up from `ActaCreatedDto` to `ActaDto`, so GET returns it too. |
 
 ## 1. Goals, scope, non-goals
 
@@ -1374,7 +1375,7 @@ POST /actas {courseId, type, examId?, notes?}
 ```
 **A. Pre-flight (no DB write transaction open; network allowed)**
 1. Validate shape: `FINAL ⇔ examId present`.
-2. `detail = academic.get_course(courseId, fresh=True)`; `authorize_course`; course `status != CANCELADO`.
+2. `detail = academic.get_course(courseId, fresh=True)`; `authorize_course`; course `status != CANCELADO`; course **must have started** → else 409 `ACTA_COURSE_NOT_STARTED`. "Not started" = `status == PLANIFICADO` **or** (`start` known and `today < start`); only blocks when determinable (unknown status + `start` null ⇒ not blocked). GET of an acta on a not-started course (same check vs `acta.fecha`) returns warning `ACTA_FUTURE_COURSE` so GA can invalidate it (spec `specs/acta-no-futuro/`, §0.1.2).
 3. `roster = roster(detail)`; empty → 409 `NO_STUDENTS`.
 4. `profiles = directory.get_profiles([ids])`. **[PROPOSED]** Two cases:
    - the directory **call fails** → abort with 502 `STUDENT_DIRECTORY_UNAVAILABLE` (an official document must not be produced blind);
@@ -1578,7 +1579,7 @@ Validation errors add:
 | `NOT_FOUND`, `COURSE_NOT_FOUND`, `EXAM_NOT_FOUND`, `ACTA_NOT_FOUND`, `ATTENDANCE_NOT_RECORDED` | 404 | |
 | `EXAM_TYPE_ALREADY_EXISTS` | 409 | active exam of that type exists |
 | `EXAM_CANCELLED`, `EXAM_HAS_GRADES`, `EXAM_HAS_ACTA`, `EXAM_LOCKED_BY_ACTA`, `ATTENDANCE_LOCKED_BY_ACTA` | 409 | state rules |
-| `EXAM_NOT_FINAL_TYPE`, `COURSE_CANCELLED`, `NO_STUDENTS`, `NO_GRADES`, `NO_ATTENDANCE_RECORDED` | 409 | acta/exam preconditions |
+| `EXAM_NOT_FINAL_TYPE`, `COURSE_CANCELLED`, `ACTA_COURSE_NOT_STARTED`, `NO_STUDENTS`, `NO_GRADES`, `NO_ATTENDANCE_RECORDED` | 409 | acta/exam preconditions |
 | `ACTA_ALREADY_EXISTS`, `ACTA_ALREADY_ANNULLED`, `ACTA_ANNULLED` | 409 | acta state |
 | `CONFLICT` | 409 | generic DB conflict |
 | `UPSTREAM_ERROR`, `UPSTREAM_REJECTED`, `STUDENT_DIRECTORY_UNAVAILABLE` | 502 | dependency failed |

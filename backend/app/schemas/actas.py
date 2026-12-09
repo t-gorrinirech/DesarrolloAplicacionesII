@@ -82,10 +82,11 @@ class ActaSummaryDto(ApiModel):
 
 class ActaDto(ActaSummaryDto):
     rows: list[ActaRow]
+    warnings: list[str] = []
 
 
 class ActaCreatedDto(ActaDto):
-    warnings: list[str] = []
+    pass
 
 
 class ActaPage(ApiModel):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import logging
 from decimal import Decimal
 
@@ -18,8 +19,9 @@ from app.constants import (
     ExamStatus,
     Result,
 )
-from app.errors import BadRequest, Conflict, Forbidden, NotFound
+from app.errors import BadRequest, Conflict, CourseNotFound, Forbidden, NotFound, UpstreamError
 from app.extensions import db
+from app.integrations.factory import get_integrations
 from app.models import Acta, ActaDetalle, Calificacion, Examen
 from app.schemas.actas import (
     ActaCounts,
@@ -42,6 +44,18 @@ from app.services.course_service import attendance_by_student, course_marks, loa
 from app.time import now_utc, today_local
 
 log = logging.getLogger("app.actas")
+
+COURSE_PLANNED_STATUS = "PLANIFICADO"
+# Warning emitted on GET of an acta that was closed on a course that had not started yet.
+ACTA_FUTURE_COURSE_WARNING = (
+    "ACTA_FUTURE_COURSE: El curso aún no comenzó; "
+    "Gestión Académica debe invalidar este cierre de acta a futuro."
+)
+
+
+def _course_not_started(status: str, start: dt.date | None, reference: dt.date) -> bool:
+    """§11.6: determinable "not started". Unknown status + start None => not blocked (no regression)."""
+    return status == COURSE_PLANNED_STATUS or (start is not None and reference < start)
 
 
 # --- mapping --------------------------------------------------------------------
@@ -133,7 +147,24 @@ def _load_acta(principal: Principal, acta_id: int, *, write: bool = False) -> Ac
 
 
 def get_acta(principal: Principal, acta_id: int) -> ActaDto:
-    return acta_dto(_load_acta(principal, acta_id))
+    acta = _load_acta(principal, acta_id)
+    dto = acta_dto(acta)
+    warnings = _future_course_warnings(acta.curso_id, acta.fecha)
+    if warnings:
+        dto = dto.model_copy(update={"warnings": warnings})
+    return dto
+
+
+def _future_course_warnings(course_id: int, acta_date: dt.date) -> list[str]:
+    """Advierte si el acta se cerró sobre un curso que aún no había empezado. Una falla de GA no
+    rompe la lectura: se omite la advertencia."""
+    try:
+        course = get_integrations().academic.get_course(course_id).course
+    except (UpstreamError, CourseNotFound):
+        return []
+    if _course_not_started(course.status, course.start, acta_date):
+        return [ACTA_FUTURE_COURSE_WARNING]
+    return []
 
 
 def list_actas(principal: Principal, q: ActaQuery) -> ActaPage:
@@ -202,6 +233,11 @@ def generate_acta(principal: Principal, body: ActaCreateRequest) -> ActaCreatedD
     detail = access.detail
     if detail.course.status == COURSE_CANCELLED_STATUS:
         raise Conflict("El curso está cancelado.", code="COURSE_CANCELLED")
+    if _course_not_started(detail.course.status, detail.course.start, today_local()):
+        raise Conflict(
+            "El curso aún no comenzó; no se puede cerrar un acta a futuro.",
+            code="ACTA_COURSE_NOT_STARTED",
+        )
     roster = load_roster(detail, strict=True)  # directory failure -> 502, nothing persisted
     if not roster.entries:
         raise Conflict("El curso no tiene alumnos inscriptos.", code="NO_STUDENTS")
@@ -330,8 +366,9 @@ def generate_acta(principal: Principal, body: ActaCreateRequest) -> ActaCreatedD
     # C. after commit: publish to GA, then record the outcome in a second short transaction ----
     outcome = acta_sync_service.run_sync(acta.curso_id, acta.fecha, acta_sync_service.targets_for(acta))
     _store_outcome(acta, outcome)
-    dto = acta_dto(acta)
-    return ActaCreatedDto(**dto.model_dump(), warnings=warnings)
+    data = acta_dto(acta).model_dump()
+    data["warnings"] = warnings
+    return ActaCreatedDto(**data)
 
 
 def _store_outcome(acta: Acta, outcome: acta_sync_service.SyncOutcome) -> None:

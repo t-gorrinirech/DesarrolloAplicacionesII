@@ -189,6 +189,32 @@ export default function ActaDetail() {
       }
     >
       {crumbs(`${NAME[acta.type]} N.º ${acta.number}`)}
+      {(() => {
+        const w = (acta.warnings || []).find((x) => x.startsWith('ACTA_FUTURE_COURSE'));
+        if (!w) return null;
+        const text = w.startsWith('ACTA_FUTURE_COURSE: ') ? w.slice('ACTA_FUTURE_COURSE: '.length) : w;
+        return (
+          <div
+            role="alert"
+            style={{
+              display: 'flex',
+              gap: 10,
+              alignItems: 'flex-start',
+              background: 'var(--error-100)',
+              color: 'var(--error-600)',
+              border: '1px solid var(--error-600)',
+              borderRadius: 10,
+              padding: '12px 14px',
+              marginBottom: 16,
+              fontSize: 13.5,
+              fontWeight: 500,
+            }}
+          >
+            <I.i79 width={18} height={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+            <span>{text}</span>
+          </div>
+        );
+      })()}
       <div className="acta-header-top">
         <div className="acta-title-block">
           <div className="acta-title-row">

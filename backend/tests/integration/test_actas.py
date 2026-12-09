@@ -1,4 +1,5 @@
 import dataclasses
+import datetime as dt
 import threading
 
 from sqlalchemy import select
@@ -473,6 +474,51 @@ def test_seeded_acta_blocks_duplicate_final(client, seeded_with_acta):
     eid = exam_id(client, "FINAL")
     r = gen_final(client, eid)
     assert r.status_code == 409 and r.get_json()["code"] == "ACTA_ALREADY_EXISTS"
+
+
+def _set_course(integ, cid, **course_fields):
+    d = integ.academic.courses[cid]
+    integ.academic.courses[cid] = dataclasses.replace(
+        d, course=dataclasses.replace(d.course, **course_fields)
+    )
+
+
+def test_planificado_course_blocks_acta(client, seeded, integ):
+    """AC-1: un curso PLANIFICADO no puede cerrar acta."""
+    _set_course(integ, 42, status="PLANIFICADO")
+    r = client.post("/api/v1/actas", headers=H, json={"courseId": 42, "type": "CURSADA"})
+    assert r.status_code == 409 and r.get_json()["code"] == "ACTA_COURSE_NOT_STARTED"
+
+
+def test_future_start_blocks_acta(client, seeded, integ):
+    """AC-1: un curso EN_CURSO pero con fecha de inicio futura tampoco puede cerrar acta."""
+    _set_course(integ, 42, start=dt.date(2027, 1, 1))
+    r = client.post("/api/v1/actas", headers=H, json={"courseId": 42, "type": "CURSADA"})
+    assert r.status_code == 409 and r.get_json()["code"] == "ACTA_COURSE_NOT_STARTED"
+
+
+def test_unknown_status_and_no_start_not_blocked(client, seeded, integ):
+    """AC-2: estado no determinable (no PLANIFICADO) + start None => no se bloquea (sin regresión)."""
+    _set_course(integ, 42, status="DESCONOCIDO", start=None)
+    r = client.post("/api/v1/actas", headers=H, json={"courseId": 42, "type": "CURSADA"})
+    assert r.status_code != 409 or r.get_json()["code"] != "ACTA_COURSE_NOT_STARTED"
+
+
+def test_get_acta_on_not_started_course_warns(client, seeded, integ):
+    """AC-3: el GET de un acta cerrada sobre un curso que no empezó devuelve el warning ACTA_FUTURE_COURSE."""
+    eid = grade_final(client)
+    a = gen_final(client, eid).get_json()
+    _set_course(integ, 42, status="PLANIFICADO")
+    got = client.get(f"/api/v1/actas/{a['id']}", headers=H).get_json()
+    assert any(w.startswith("ACTA_FUTURE_COURSE") for w in got["warnings"])
+
+
+def test_get_acta_on_started_course_no_future_warning(client, seeded, integ):
+    """AC-4: el GET de un acta sobre un curso ya iniciado no trae el warning ACTA_FUTURE_COURSE."""
+    eid = grade_final(client)
+    a = gen_final(client, eid).get_json()
+    got = client.get(f"/api/v1/actas/{a['id']}", headers=H).get_json()
+    assert not any(w.startswith("ACTA_FUTURE_COURSE") for w in got["warnings"])
 
 
 def test_parallel_generation_one_winner(app, seeded):
