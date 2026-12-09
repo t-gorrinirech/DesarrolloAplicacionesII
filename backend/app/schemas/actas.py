@@ -76,6 +76,12 @@ class ActaSummaryDto(ApiModel):
     generated_at: Instant
     annulled_at: Instant | None = None
     annulment_reason: str | None = None
+    annulable_until: Instant = Field(
+        description=(
+            "Hasta cuándo el docente puede anular el acta (generatedAt + ANNUL_WINDOW_DAYS). "
+            "Pasado ese momento el acta queda firme y solo Gestión Académica puede revertirla."
+        )
+    )
     sync: ActaSync
     counts: ActaCounts
 

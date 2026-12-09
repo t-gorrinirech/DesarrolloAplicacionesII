@@ -115,6 +115,8 @@ class Settings:
     final_requires_regular: bool = True
     lock_after_acta: bool = True
     annul_reverts_academic: bool = False
+    # Días desde la generación en que el docente todavía puede anular un acta; después queda firme.
+    annul_window_days: int = 3
 
     outbox_poll_seconds: int = 5
     outbox_batch_size: int = 20
@@ -324,6 +326,7 @@ class Settings:
             final_requires_regular=b("FINAL_REQUIRES_REGULAR", True),
             lock_after_acta=b("LOCK_AFTER_ACTA", True),
             annul_reverts_academic=b("ANNUL_REVERTS_ACADEMIC", False),
+            annul_window_days=i("ANNUL_WINDOW_DAYS", 3),
             outbox_poll_seconds=i("OUTBOX_POLL_SECONDS", 5),
             outbox_batch_size=i("OUTBOX_BATCH_SIZE", 20),
             outbox_max_attempts=i("OUTBOX_MAX_ATTEMPTS", 10),
@@ -337,6 +340,8 @@ class Settings:
             )
         if not settings.database_url:
             problems.append("DATABASE_URL is required")
+        if settings.annul_window_days < 0:
+            problems.append(f"ANNUL_WINDOW_DAYS must be >= 0 (got {settings.annul_window_days})")
         # Las URLs de los vecinos NO son obligatorias para arrancar (ver unconfigured_integrations()).
         # El JWKS de CORE se deduce de CORE_BASE_URL si no se define.
         if settings.auth_verifier == "jwt" and not settings.core_jwks_url:

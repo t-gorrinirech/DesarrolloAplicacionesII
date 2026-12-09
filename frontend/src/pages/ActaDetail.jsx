@@ -4,6 +4,7 @@ import { useAnnulActaMutation, useGetActaQuery, useSyncActaMutation } from '../a
 import { toApiError } from '../api/baseQuery';
 import AppShell from '../components/AppShell';
 import * as I from '../components/icons.generated';
+import { annulWindowExpired, bannerWarnings } from '../lib/actaWarnings';
 import { RESULT_LABEL } from '../lib/domain';
 import { grade, isoShortDate, isoTime, longDate, shortDate } from '../lib/format';
 import useLockScroll from '../lib/useBodyClass';
@@ -95,6 +96,8 @@ export default function ActaDetail() {
   const [overlay, setOverlay] = useState(false);
   const [annulOpen, setAnnulOpen] = useState(false);
   const [reason, setReason] = useState('');
+  // El GET no recalcula los avisos de la reversión en GA: se guardan los de la última respuesta de anulación.
+  const [annulResult, setAnnulResult] = useState({ id: null, warnings: [] });
   const [toast, showToast] = useToast(2800);
   useLockScroll(overlay);
 
@@ -136,16 +139,21 @@ export default function ActaDetail() {
   }
 
   const annulled = acta.status === 'ANULADA';
+  const annulExpired = annulWindowExpired(acta);
+  const banners = bannerWarnings(acta.warnings || [], annulResult.id === acta.id ? annulResult.warnings : []);
   const doAnnul = async () => {
-    if (reason.trim().length < 5) {
-      showToast('Indicá el motivo de la anulación (mínimo 5 caracteres).');
+    if (reason.trim().length < 10) {
+      showToast('Indicá el motivo de la anulación (mínimo 10 caracteres).');
       return;
     }
     try {
-      await annul({ id: acta.id, reason: reason.trim() }).unwrap();
+      const res = await annul({ id: acta.id, reason: reason.trim() }).unwrap();
+      const warnings = res?.warnings || [];
+      setAnnulResult({ id: acta.id, warnings });
       setAnnulOpen(false);
       setReason('');
-      showToast('Acta anulada correctamente.');
+      const revertFailed = bannerWarnings(warnings.filter((w) => w.startsWith('ACTA_REVERT_FAILED')));
+      showToast(revertFailed.length ? `Acta anulada. ${revertFailed[0]}` : 'Acta anulada correctamente.');
     } catch (err) {
       showToast(toApiError(err).detail);
     }
@@ -189,32 +197,28 @@ export default function ActaDetail() {
       }
     >
       {crumbs(`${NAME[acta.type]} N.º ${acta.number}`)}
-      {(() => {
-        const w = (acta.warnings || []).find((x) => x.startsWith('ACTA_FUTURE_COURSE'));
-        if (!w) return null;
-        const text = w.startsWith('ACTA_FUTURE_COURSE: ') ? w.slice('ACTA_FUTURE_COURSE: '.length) : w;
-        return (
-          <div
-            role="alert"
-            style={{
-              display: 'flex',
-              gap: 10,
-              alignItems: 'flex-start',
-              background: 'var(--error-100)',
-              color: 'var(--error-600)',
-              border: '1px solid var(--error-600)',
-              borderRadius: 10,
-              padding: '12px 14px',
-              marginBottom: 16,
-              fontSize: 13.5,
-              fontWeight: 500,
-            }}
-          >
-            <I.i79 width={18} height={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
-            <span>{text}</span>
-          </div>
-        );
-      })()}
+      {banners.map((text) => (
+        <div
+          key={text}
+          role="alert"
+          style={{
+            display: 'flex',
+            gap: 10,
+            alignItems: 'flex-start',
+            background: 'var(--error-100)',
+            color: 'var(--error-600)',
+            border: '1px solid var(--error-600)',
+            borderRadius: 10,
+            padding: '12px 14px',
+            marginBottom: 16,
+            fontSize: 13.5,
+            fontWeight: 500,
+          }}
+        >
+          <I.i79 width={18} height={18} style={{ flexShrink: 0, marginTop: 1 }} aria-hidden="true" />
+          <span>{text}</span>
+        </div>
+      ))}
       <div className="acta-header-top">
         <div className="acta-title-block">
           <div className="acta-title-row">
@@ -315,10 +319,21 @@ export default function ActaDetail() {
                 </button>
               )}
               {!annulled && !annulOpen && (
-                <button className="btn-secondary" style={{ color: 'var(--error-600)' }} onClick={() => setAnnulOpen(true)}>
+                <button
+                  className="btn-secondary"
+                  style={{ color: 'var(--error-600)' }}
+                  disabled={annulExpired}
+                  aria-describedby={annulExpired ? 'annulExpiredHint' : undefined}
+                  onClick={() => setAnnulOpen(true)}
+                >
                   <I.i76 />
                   Anular acta
                 </button>
+              )}
+              {!annulled && annulExpired && (
+                <span id="annulExpiredHint" style={{ fontSize: 12.5, color: 'var(--text-600)', alignSelf: 'center' }}>
+                  El acta quedó firme. Solo Gestión Académica puede revertirla.
+                </span>
               )}
               {annulOpen && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>

@@ -152,6 +152,10 @@ GATEWAY_HMAC_SECRET=<TEACHER_GATEWAY_SIGNING_SECRET de CORE>
 
 # Swagger en https://<dominio de web>/docs: detrás de nginx la API se ve en /api/v1/teacher
 DOCS_API_BASE=/api/v1/teacher
+
+# Anulación de actas: ventana de 3 días; al anular, volver la inscripción en GA al estado previo al acta
+ANNUL_WINDOW_DAYS=3
+ANNUL_REVERTS_ACADEMIC=true
 ```
 
 | Variable | Para qué |
@@ -173,6 +177,8 @@ DOCS_API_BASE=/api/v1/teacher
 | `STORE_BASE_URL` | Incluye el prefijo: `<CORE>/api/v1/store` por el gateway (recomendado, §11) o `<Tienda>/api/v1` directo. El servicio agrega `/orders/me` |
 | `DINING_MODE` / `DINING_BASE_URL` | `live` + raíz del backend de Comedor: `GET /internal/v1/reservations?userId&from&to` con el token de servicio de CORE (pagina con `cursor`, hasta 10 páginas). Si Comedor responde 401/403, el calendario sale sin turnos (`degraded: ["dining"]`) y el log `dining_rejected` muestra el `code` de G4. `off` = sin reservas |
 | `GATEWAY_HMAC_ENABLED` / `GATEWAY_HMAC_SECRET` | Verifican que cada pedido venga del gateway de CORE: `X-Core-Signature` = hex de `HMAC-SHA256(secreto, "METHOD\npath\nsub\nX-Correlation-Id\nX-Core-Timestamp")` (`path` codificado tal como llega, sin query; `sub` = `X-User-Id`, que con token de servicio es `service:<módulo>`), con `X-Core-Timestamp` a menos de 5 min y `X-User-Id` igual al `sub` del token. Si falla: `401 GATEWAY_SIGNATURE_INVALID`. `/api/v1/health*`, `/docs` y `/apidocs` no la piden. Con `true` y sin secreto el servicio **no arranca**. Ojo: con `true`, el front (`web`) también tiene que llegar por el gateway de CORE; hoy nginx va directo a `teacher-service` |
+| `ANNUL_WINDOW_DAYS` | Días (default `3`) en que el docente puede anular un acta desde que la generó. Después el acta queda firme: `409 ACTA_ANNUL_WINDOW_EXPIRED` y solo Gestión Académica puede revertirla. El front deshabilita "Anular acta" con `annulableUntil` |
+| `ANNUL_REVERTS_ACADEMIC` | `true`: al anular, después de guardar, se hace PUT en GA a cada alumno que el acta había mandado, con el estado previo (CURSADA → `CURSANDO`, FINAL → `REGULAR`, sin nota). Si G9 lo rechaza (hoy solo acepta `REGULAR/LIBRE/APROBADO/DESAPROBADO` para `service=teacher`, así que `CURSANDO` puede dar 400/403) o no responde, el acta **igual queda anulada** y la respuesta trae el warning `ACTA_REVERT_FAILED` (log `acta_revert_failed`). `false` (default): no se llama a GA al anular |
 | `WEB_CONCURRENCY` | Procesos de gunicorn (default 3) |
 | `DOCS_API_BASE` | Prefijo con el que `/docs` muestra la API (`/api/v1/teacher`, porque el front la publica por el gateway) |
 

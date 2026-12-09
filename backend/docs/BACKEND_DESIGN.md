@@ -118,6 +118,7 @@ that **every** registered route is exercised.
 | Roles | provisional IT role name | **`IT_ADMIN`** (CORE's final name), `ACADEMIC_ADMIN`. CORE's test `ACADEMIC_ADMIN` user: `test.academica@uade.edu.ar`. |
 | Failed events | — | after fixing the service secret: `flask outbox-requeue --failed` (CORE dedupes by `eventId`). |
 | Acta on a future course (spec `acta-no-futuro/`) | closed on any non-cancelled course | `POST /actas` blocks a course that has not started → 409 `ACTA_COURSE_NOT_STARTED` ("not started" = `PLANIFICADO` or `today < start`, determinable only). `GET /actas/{id}` adds warning `ACTA_FUTURE_COURSE` when the acta was closed on a not-started course (GA must invalidate it). `warnings` moved up from `ActaCreatedDto` to `ActaDto`, so GET returns it too. |
+| Acta annulment window + GA revert (spec `acta-anulacion-ventana/`) | annul any time; `ANNUL_REVERTS_ACADEMIC` only logged | The teacher can annul only within `ANNUL_WINDOW_DAYS` (default 3) of `generatedAt`; later → 409 `ACTA_ANNUL_WINDOW_EXPIRED` (acta is final, only GA can revert). `ActaSummaryDto`/`ActaDto` add `annulableUntil`. With `ANNUL_REVERTS_ACADEMIC=true`, **after** the commit each student the acta sent to GA gets a PUT back to the pre-acta status (CURSADA → `CURSANDO`, FINAL → `REGULAR`, `notaFinal=null`, `fechaResultado=today`). Fail-safe: a GA error never fails the annulment; the 200 response carries one `ACTA_REVERT_FAILED` warning per failure kind (only in that response, GET does not recompute it). |
 
 ## 1. Goals, scope, non-goals
 
@@ -1272,8 +1273,8 @@ List items omit `rows`.
 - **Event:** `teacher.acta-generated.v1` after commit.
 
 **`POST /actas/{actaId}/annulment`** `{ "reason": "string (10–1000 chars)" }`
-- 409 `ACTA_ALREADY_ANNULLED`. Sets `estado=ANULADA`, `anulada_en=now()`, `motivo_anulacion`. Rows untouched. Frees the uniqueness slot; unlocks grade/attendance edits.
-- Does **not** call GA by default (`ANNUL_REVERTS_ACADEMIC=false`) **[OPEN: plan §5 asks GA whether annulment must revert]**. Emits `teacher.acta-annulled.v1` **[PROPOSED, 5th event, unconfirmed]**.
+- 409 `ACTA_ALREADY_ANNULLED`. 409 `ACTA_ANNUL_WINDOW_EXPIRED` when more than `ANNUL_WINDOW_DAYS` (default 3) passed since `generada_en` (`annulableUntil` in the DTO). Sets `estado=ANULADA`, `anulada_en=now()`, `motivo_anulacion`. Rows untouched. Frees the uniqueness slot; unlocks grade/attendance edits.
+- Does **not** call GA by default (`ANNUL_REVERTS_ACADEMIC=false`) **[OPEN: plan §5 asks GA whether annulment must revert]**. With `true`, after the commit it PUTs the pre-acta status (CURSADA → `CURSANDO`, FINAL → `REGULAR`, no grade) for every student the acta sent; GA failures leave the acta `ANULADA` and add warning `ACTA_REVERT_FAILED: … de N alumno(s) (código <G9 code or HTTP status>) …` (§0.1.2). TODO(GA): status inferred, and G9 may reject `CURSANDO` for `service=teacher`. Emits `teacher.acta-annulled.v1` **[PROPOSED, 5th event, unconfirmed]**.
 - Response `200 ActaDto`.
 
 **`POST /actas/{actaId}/sync`** — retry publication to GA (the UI's "Reintentar publicación")
@@ -1581,6 +1582,8 @@ Validation errors add:
 | `EXAM_CANCELLED`, `EXAM_HAS_GRADES`, `EXAM_HAS_ACTA`, `EXAM_LOCKED_BY_ACTA`, `ATTENDANCE_LOCKED_BY_ACTA` | 409 | state rules |
 | `EXAM_NOT_FINAL_TYPE`, `COURSE_CANCELLED`, `ACTA_COURSE_NOT_STARTED`, `NO_STUDENTS`, `NO_GRADES`, `NO_ATTENDANCE_RECORDED` | 409 | acta/exam preconditions |
 | `ACTA_ALREADY_EXISTS`, `ACTA_ALREADY_ANNULLED`, `ACTA_ANNULLED` | 409 | acta state |
+| `ACTA_ANNUL_WINDOW_EXPIRED` | 409 | annulment after `ANNUL_WINDOW_DAYS` from generation: the acta is final, only GA can revert it |
+| `ACTA_REVERT_FAILED` *(warning, not an error)* | 200 | in `warnings` of the annulment response: GA did not accept reverting N students; the acta is annulled anyway |
 | `CONFLICT` | 409 | generic DB conflict |
 | `UPSTREAM_ERROR`, `UPSTREAM_REJECTED`, `STUDENT_DIRECTORY_UNAVAILABLE` | 502 | dependency failed |
 | `ACADEMIC_ACCESS_DENIED` | 502 | Gestión Académica answered 403 to our service token (configuration, not the teacher) |

@@ -3082,9 +3082,9 @@
     },
     "/api/v1/actas/{acta_id}/annulment": {
       "post": {
-        "summary": "annul_acta <POST>",
+        "summary": "Anula un acta (solo dentro de ANNUL_WINDOW_DAYS desde su generación; si no, 409 ACTA_ANNUL_WINDOW_EXPIRED).",
         "operationId": "post__api_v1_actas_{acta_id}_annulment",
-        "description": "",
+        "description": "Con ANNUL_REVERTS_ACADEMIC=true vuelve la inscripción en Gestión Académica al estado previo al acta; si GA lo rechaza el acta igual queda anulada y `warnings` trae ACTA_REVERT_FAILED.",
         "tags": [
           "Actas"
         ],
@@ -4287,6 +4287,11 @@
             "default": null,
             "title": "Annulmentreason"
           },
+          "annulableUntil": {
+            "description": "Hasta cuándo el docente puede anular el acta (generatedAt + ANNUL_WINDOW_DAYS). Pasado ese momento el acta queda firme y solo Gestión Académica puede revertirla.",
+            "title": "Annulableuntil",
+            "type": "string"
+          },
           "sync": {
             "$ref": "#/components/schemas/ActaDto.7b594f4.ActaSync"
           },
@@ -4324,6 +4329,7 @@
           "teacherName",
           "date",
           "generatedAt",
+          "annulableUntil",
           "sync",
           "counts",
           "rows"
@@ -4479,6 +4485,11 @@
             "default": null,
             "title": "Annulmentreason"
           },
+          "annulableUntil": {
+            "description": "Hasta cuándo el docente puede anular el acta (generatedAt + ANNUL_WINDOW_DAYS). Pasado ese momento el acta queda firme y solo Gestión Académica puede revertirla.",
+            "title": "Annulableuntil",
+            "type": "string"
+          },
           "sync": {
             "$ref": "#/components/schemas/ActaCreatedDto.7b594f4.ActaSync"
           },
@@ -4516,6 +4527,7 @@
           "teacherName",
           "date",
           "generatedAt",
+          "annulableUntil",
           "sync",
           "counts",
           "rows"
@@ -5887,6 +5899,11 @@
             "default": null,
             "title": "Annulmentreason"
           },
+          "annulableUntil": {
+            "description": "Hasta cuándo el docente puede anular el acta (generatedAt + ANNUL_WINDOW_DAYS). Pasado ese momento el acta queda firme y solo Gestión Académica puede revertirla.",
+            "title": "Annulableuntil",
+            "type": "string"
+          },
           "sync": {
             "$ref": "#/components/schemas/ActaPage.7b594f4.ActaSync"
           },
@@ -5909,6 +5926,7 @@
           "teacherName",
           "date",
           "generatedAt",
+          "annulableUntil",
           "sync",
           "counts"
         ],

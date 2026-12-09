@@ -48,6 +48,11 @@ def create_acta():
 @require_teacher
 @spec.validate(json=AnnulRequest, resp=resp(HTTP_200=ActaDto), tags=["Actas"])
 def annul_acta(acta_id: int):
+    """Anula un acta (solo dentro de ANNUL_WINDOW_DAYS desde su generación; si no, 409 ACTA_ANNUL_WINDOW_EXPIRED).
+
+    Con ANNUL_REVERTS_ACADEMIC=true vuelve la inscripción en Gestión Académica al estado previo al acta; si GA lo
+    rechaza el acta igual queda anulada y `warnings` trae ACTA_REVERT_FAILED.
+    """
     return json_response(acta_service.annul_acta(g.principal, acta_id, validated().json))
 
 

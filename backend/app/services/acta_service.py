@@ -50,6 +50,11 @@ COURSE_PLANNED_STATUS = "PLANIFICADO"
 ACTA_FUTURE_COURSE_WARNING = (
     "ACTA_FUTURE_COURSE: El curso aún no comenzó. Este cierre de acta debe ser invalidado."
 )
+# Warning en la respuesta de la anulación cuando G9 no aceptó volver la inscripción al estado previo al acta.
+ACTA_REVERT_FAILED_WARNING = (
+    "ACTA_REVERT_FAILED: Gestión Académica no aceptó revertir el resultado de {count} alumno(s) "
+    "(código {code}). La inscripción en Gestión Académica sigue con el resultado del acta."
+)
 
 
 def _course_not_started(status: str, start: dt.date | None, reference: dt.date) -> bool:
@@ -91,9 +96,14 @@ def _summary_fields(a: Acta) -> dict:
         generated_at=a.generada_en,
         annulled_at=a.anulada_en,
         annulment_reason=a.motivo_anulacion,
+        annulable_until=a.generada_en + _annul_window(),
         sync=ActaSync(ok=a.sync_ok, error=a.sync_error, last_attempt_at=a.sync_en),
         counts=_counts(a),
     )
+
+
+def _annul_window() -> dt.timedelta:
+    return dt.timedelta(days=current_app.extensions["settings"].annul_window_days)
 
 
 def acta_summary_dto(a: Acta) -> ActaSummaryDto:
@@ -401,9 +411,15 @@ def annul_acta(principal: Principal, acta_id: int, body: AnnulRequest) -> ActaDt
     if acta.estado == ActaStatus.ANULADA:
         raise Conflict("El acta ya está anulada.", code="ACTA_ALREADY_ANNULLED")
     now = now_utc()
+    if now - acta.generada_en > _annul_window():
+        raise Conflict(
+            f"El acta quedó firme: pasaron más de {cfg.annul_window_days} días desde su cierre. "
+            "Solo Gestión Académica puede revertirla.",
+            code="ACTA_ANNUL_WINDOW_EXPIRED",
+        )
+    # Valores planos antes del commit: la reversión en GA corre después, fuera de la transacción.
+    revert = acta_sync_service.revert_targets_for(acta) if cfg.annul_reverts_academic else []
     acta.estado, acta.anulada_en, acta.motivo_anulacion = ActaStatus.ANULADA.value, now, body.reason
-    if cfg.annul_reverts_academic:  # TODO(GA): [OPEN] whether annulment must revert the enrollment record
-        log.warning("annul_reverts_academic_not_implemented", extra={"actaId": acta.id})
     event_service.enqueue(
         db.session,
         EVENT_TYPES.acta_annulled,
@@ -419,7 +435,18 @@ def annul_acta(principal: Principal, acta_id: int, body: AnnulRequest) -> ActaDt
     )
     db.session.commit()
     db.session.refresh(acta)
-    return acta_dto(acta)
+    dto = acta_dto(acta)
+
+    # Después del commit: volver la inscripción en GA al estado previo al acta (ANNUL_REVERTS_ACADEMIC).
+    # Fail-safe: si GA rechaza o no responde, el acta sigue ANULADA y se devuelve un warning por tipo de falla.
+    if revert:
+        failures = acta_sync_service.run_revert(acta.id, acta.curso_id, today_local(), revert)
+        warnings = [
+            ACTA_REVERT_FAILED_WARNING.format(count=n, code=code) for code, n in sorted(failures.items())
+        ]
+        if warnings:
+            dto = dto.model_copy(update={"warnings": warnings})
+    return dto
 
 
 _ = Forbidden  # noqa: F841
